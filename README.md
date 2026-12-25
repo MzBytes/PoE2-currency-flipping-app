@@ -1,40 +1,79 @@
-# PoE2 Flip Finder
+<p align="center">
+  <img src="docs/logo.png" width="112" alt="PoE2 Flip Finder logo">
+</p>
 
-A Windows desktop app that looks for profitable currency flips on the Path of Exile 2 Currency Exchange. You enter the currency and gold you have, pick your league, and it shows the flips you can start right now, with each order spelled out step by step, including what it should cost in gold.
+<h1 align="center">PoE2 Flip Finder</h1>
+
+<p align="center">
+  Find profitable currency flips on the Path of Exile 2 Currency Exchange,<br>
+  sized to what you own, with every order and its gold cost spelled out.
+</p>
+
+<p align="center">
+  <a href="https://github.com/MzBytes/PoE2-currency-flipping-app/releases/latest"><img src="https://img.shields.io/github/v/release/MzBytes/PoE2-currency-flipping-app?style=flat-square&color=e2c48a&labelColor=18181b" alt="Latest release"></a>
+  <a href="https://github.com/MzBytes/PoE2-currency-flipping-app/releases"><img src="https://img.shields.io/github/downloads/MzBytes/PoE2-currency-flipping-app/total?style=flat-square&color=e2c48a&labelColor=18181b" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-e2c48a?style=flat-square&labelColor=18181b" alt="Windows">
+  <img src="https://img.shields.io/badge/data-GGG%20Currency%20Exchange%20API-e2c48a?style=flat-square&labelColor=18181b" alt="Data source">
+</p>
+
+<p align="center">
+  <a href="https://github.com/MzBytes/PoE2-currency-flipping-app/releases/latest"><b>Download for Windows</b></a>
+</p>
+
+![Main window: your currency on the left, ranked flips in the middle, the steps for the selected flip on the right](docs/screenshots/main.png)
+
+You enter the currency and gold you have and pick your league. The app pulls the latest hour of exchange data and lists the flips you can start right now, best first. Click one to get the exact orders to place.
 
 It only reads public market data. It never touches the game client, its files or its memory, and never sends input to the game. Every rate it shows is a starting point: check the real rate in-game before you place an order.
 
-This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
-
 ## Features
 
-- League dropdown filled from the trade site's league list. Each league keeps its own currency, gold, history and recorded fees. If your saved league ends, the app tells you and asks you to pick another.
-- Two-way flips (A → B → A) and loops through 3 or more currencies (A → B → C → A), sized to what you hold and to how much the market actually traded.
-- Gold cost on every flip and every step. Flips you can't afford are hidden, and among flips with similar profit the cheaper one in gold comes first.
-- Step list with ratios, amounts, icons and a checkbox per order, plus how old the data is.
-- Ratio history chart for each pair in the selected flip.
-- Hourly automatic updates, plus a Refresh button for checking straight away.
-- Optional poe.ninja prices on top of GGG's data.
-- Optional Windows notification when a flip above your chosen profit shows up.
-- Real in-game icons, cached locally after the first download.
+- **Two kinds of flips.** Two-way flips (A → B → A) and loops through 3 or more currencies (A → B → C → A), sized to what you hold and to how much the market actually traded.
+- **Gold on everything.** Every flip and every step shows its estimated gold cost. Flips you can't afford are hidden, and among flips with similar profit the cheaper one in gold comes first. Record the real fee after a trade and the estimate learns from it.
+- **Step-by-step orders.** Ratios, amounts and icons for each order, a checkbox to tick it off, and how old the data is.
+- **Ratio history.** A small chart for each pair in the selected flip.
+- **Per-league data.** Each league keeps its own currency, gold, history and recorded fees. If your league ends, the app tells you and asks you to pick another.
+- **Fresh data, politely fetched.** Checks for new data a couple of minutes after each hour, with a Refresh button for checking straight away. It follows every rate limit.
+- **Updates itself.** When a new version is out, the app asks if you want it and installs it for you.
+- **Extras.** Optional poe.ninja prices, optional Windows notifications for big flips, and real in-game icons cached on your PC.
+
+<table>
+  <tr>
+    <td width="34%"><img src="docs/screenshots/steps.png" alt="Steps for a flip with ratios, gold per order and a ratio history chart"></td>
+    <td><img src="docs/screenshots/settings.png" alt="Settings: base currency, flip finding limits, gold estimate, notifications"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Orders to place, with gold per step</sub></td>
+    <td align="center"><sub>Everything the math uses is adjustable</sub></td>
+  </tr>
+</table>
 
 ## Install
 
-Build the installer:
+1. Download `PoE2-Flip-Finder-Setup-<version>.exe` from the [latest release](https://github.com/MzBytes/PoE2-currency-flipping-app/releases/latest).
+2. Run it. The installer isn't code-signed, so Windows SmartScreen may warn you the first time. Click **More info**, then **Run anyway**.
+3. Open Settings and add a contact (an email address or Discord name). GGG asks every app to include one in its requests.
+4. Pick your league, enter your currency and gold, and you're set.
+
+## Updates
+
+The app checks the releases page when it starts and every 6 hours after. When a newer version is out, a bar at the top shows the new version number with two buttons:
+
+- **Update now** downloads the new version, installs it and restarts the app. Your currency, settings and history stay as they are.
+- **Later** hides the bar until the next time you open the app.
+
+Nothing is downloaded until you choose to update.
+
+## Building from source
+
+You need Node.js 22 or newer.
 
 ```
 npm install
-npm run dist
-```
-
-The installer ends up in `release/`. You need Node.js 22 or newer to build.
-
-For development:
-
-```
 npm run dev        # run the app with hot reload
 npm test           # unit tests for the flip, gold and ranking logic
 npm run typecheck
+npm run dist       # build the installer into release/
 ```
 
 ## API access
@@ -153,6 +192,10 @@ Everything is kept in a SQLite file in the app's data folder (`%APPDATA%\PoE2 Fl
 ## Project layout
 
 - `src/core`: flip finding, gold estimate, ranking, schedule and parsing. Plain TypeScript with no Electron or Node dependencies, covered by the tests in `test/` (fixtures are trimmed real API responses).
-- `src/main`: Electron main process: fetching, rate limiting, SQLite, scheduling, icon cache, notifications.
+- `src/main`: Electron main process: fetching, rate limiting, SQLite, scheduling, icon cache, notifications and updates.
 - `src/preload`: the small API the window is allowed to call.
 - `src/renderer`: the React UI.
+
+## Notice
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way. Path of Exile, its currency names and its icons belong to Grinding Gear Games.
