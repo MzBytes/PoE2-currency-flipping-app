@@ -1,0 +1,204 @@
+import { useState } from 'react'
+import { BASE_CHOICES, formatGold } from '../../core'
+import type { AppView, Settings } from '../../shared/types'
+import { useItemName } from './ui'
+
+type Draft = Settings
+
+function NumberField({
+  label,
+  hint,
+  value,
+  onChange,
+  step = 1,
+  min = 0,
+  max,
+  scale = 1,
+}: {
+  label: string
+  hint?: string
+  value: number
+  onChange: (n: number) => void
+  step?: number
+  min?: number
+  max?: number
+  scale?: number
+}) {
+  return (
+    <label className="field">
+      <span>
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <input
+        type="number"
+        step={step}
+        min={min}
+        max={max}
+        value={Number((value * scale).toFixed(4))}
+        onChange={(e) => {
+          const n = Number(e.target.value)
+          if (Number.isFinite(n)) onChange(n / scale)
+        }}
+      />
+    </label>
+  )
+}
+
+export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () => void }) {
+  const [d, setD] = useState<Draft>(view.settings)
+  const name = useItemName()
+  const set = (patch: Partial<Draft>) => setD((prev) => ({ ...prev, ...patch }))
+  const setFinder = (patch: Partial<Draft['finder']>) => setD((prev) => ({ ...prev, finder: { ...prev.finder, ...patch } }))
+  const save = () => {
+    void window.api.updateSettings(d).then(onClose)
+  }
+  const cal = view.goldCalibration
+
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-label="Settings">
+        <h3>Settings</h3>
+
+        <h5>General</h5>
+        <label className="field">
+          <span>
+            Value profit in
+            <small>Used for comparing flips that start from different currencies.</small>
+          </span>
+          <select value={d.baseCurrency} onChange={(e) => set({ baseCurrency: e.target.value })}>
+            {BASE_CHOICES.map((id) => (
+              <option key={id} value={id}>
+                {name(id)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>
+            Contact for the User-Agent
+            <small>GGG asks every app to say how to reach its user, such as an email or Discord name.</small>
+          </span>
+          <input value={d.contact} onChange={(e) => set({ contact: e.target.value })} placeholder="you@example.com" />
+        </label>
+        <label className="field">
+          <span>
+            Also use poe.ninja
+            <small>Unofficial. Adds loops through Divine and Exalted. Checked once an hour.</small>
+          </span>
+          <input type="checkbox" checked={d.ninjaEnabled} onChange={(e) => set({ ninjaEnabled: e.target.checked })} />
+        </label>
+
+        <h5>Flip finding</h5>
+        <NumberField
+          label="Share of the range to aim for (%)"
+          hint="Two-way flips: 0 is the middle rate, 100 is last hour's best rates."
+          value={d.finder.capture}
+          scale={100}
+          max={100}
+          onChange={(capture) => setFinder({ capture: Math.min(1, Math.max(0, capture)) })}
+        />
+        <NumberField
+          label="Widest range to trust (%)"
+          hint="Ranges wider than this are usually one odd trade."
+          value={d.finder.maxSpread - 1}
+          scale={100}
+          onChange={(n) => setFinder({ maxSpread: 1 + Math.max(0, n) })}
+        />
+        <NumberField
+          label="Share of hourly volume per order (%)"
+          value={d.finder.volumeShare}
+          scale={100}
+          max={100}
+          onChange={(volumeShare) => setFinder({ volumeShare })}
+        />
+        <NumberField
+          label="Share of stock on offer per order (%)"
+          value={d.finder.stockShare}
+          scale={100}
+          max={100}
+          onChange={(stockShare) => setFinder({ stockShare })}
+        />
+        <NumberField
+          label="Minimum hourly volume (Divine)"
+          hint="Markets quieter than this are skipped."
+          value={d.finder.minLiquidityDivine}
+          step={0.5}
+          onChange={(minLiquidityDivine) => setFinder({ minLiquidityDivine })}
+        />
+        <NumberField
+          label="Longest loop (trades)"
+          value={d.finder.maxLoopLength}
+          min={3}
+          max={6}
+          onChange={(n) => setFinder({ maxLoopLength: Math.round(Math.min(6, Math.max(3, n))) })}
+        />
+
+        <h5>Gold</h5>
+        <NumberField label="Flat gold per order" value={d.gold.flat} onChange={(flat) => set({ gold: { ...d.gold, flat } })} />
+        <NumberField
+          label="Gold per Divine traded"
+          hint={
+            cal.samples
+              ? `Your ${cal.samples} recorded fee${cal.samples === 1 ? '' : 's'} put it at ${formatGold(cal.perDivine)}; that's what the app uses.`
+              : 'Starting guess. Record real fees from the steps panel to improve it.'
+          }
+          value={d.gold.perDivine}
+          step={50}
+          onChange={(perDivine) => set({ gold: { ...d.gold, perDivine } })}
+        />
+        {cal.samples > 0 && (
+          <div className="field">
+            <span>Recorded fees for this league</span>
+            <button className="btn" onClick={() => void window.api.clearGoldFees()}>
+              Clear {cal.samples}
+            </button>
+          </div>
+        )}
+
+        <h5>Notifications</h5>
+        <label className="field">
+          <span>Notify me about new flips</span>
+          <input
+            type="checkbox"
+            checked={d.notify.enabled}
+            onChange={(e) => set({ notify: { ...d.notify, enabled: e.target.checked } })}
+          />
+        </label>
+        <NumberField
+          label="Only above this profit (%)"
+          value={d.notify.minProfitPct}
+          scale={100}
+          step={0.5}
+          onChange={(minProfitPct) => set({ notify: { ...d.notify, minProfitPct } })}
+        />
+
+        <h5>History</h5>
+        <NumberField
+          label="Keep history (days)"
+          value={d.historyDays}
+          min={1}
+          max={60}
+          onChange={(n) => set({ historyDays: Math.round(Math.max(1, n)) })}
+        />
+        <NumberField
+          label="Hours to fill in on start"
+          hint="Past hours fetched slowly in the background for the charts."
+          value={d.backfillHours}
+          max={48}
+          onChange={(n) => set({ backfillHours: Math.round(Math.min(48, Math.max(0, n))) })}
+        />
+
+        <p className="hint">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p>
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={save}>
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

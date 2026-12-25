@@ -1,0 +1,224 @@
+import { useEffect, useMemo, useState } from 'react'
+import { formatAge, formatCountdown, type SortKey } from '../../core'
+import type { AppView, SourceStatus } from '../../shared/types'
+import { CurrencyPanel } from './CurrencyPanel'
+import { FlipRow, StepsPanel } from './Flips'
+import { SettingsDialog } from './SettingsDialog'
+import { ItemsContext, useNow } from './ui'
+
+function useView(): AppView | null {
+  const [view, setView] = useState<AppView | null>(null)
+  useEffect(() => {
+    void window.api.getView().then(setView)
+    return window.api.onView(setView)
+  }, [])
+  return view
+}
+
+function statusLine(s: SourceStatus, now: number): string | null {
+  if (s.state === 'rate-limited' && s.retryAt) return `Rate limited. Retrying in ${formatCountdown(s.retryAt - now)}.`
+  if (s.state === 'error') return `${s.message ?? 'Request failed.'}${s.retryAt ? ` Retrying in ${formatCountdown(s.retryAt - now)}.` : ''}`
+  return null
+}
+
+function FlipsPanel({ view, now, selected, onSelect }: { view: AppView; now: number; selected: string | null; onSelect: (k: string) => void }) {
+  const s = view.settings
+  const [minPct, setMinPct] = useState(String(+(s.minProfitPct * 100).toFixed(2)))
+  useEffect(() => setMinPct(String(+(s.minProfitPct * 100).toFixed(2))), [s.minProfitPct])
+  const hasData = !!view.ggg.dataTime
+  const heldCount = Object.values(view.holdings).filter((n) => n >= 1).length
+
+  let body: React.ReactNode
+  if (!view.league) {
+    body = (
+      <div className="state">
+        <strong>Pick a league</strong>
+        {view.leagues.length ? 'Choose your league in the top bar.' : 'Loading the league list.'}
+      </div>
+    )
+  } else if (!hasData && view.ggg.state === 'error') {
+    body = (
+      <div className="state error">
+        <strong>Couldn't reach GGG's exchange data</strong>
+        {statusLine(view.ggg, now)}
+      </div>
+    )
+  } else if (!hasData && view.ggg.state === 'rate-limited') {
+    body = (
+      <div className="state error">
+        <strong>Rate limited</strong>
+        {statusLine(view.ggg, now)}
+      </div>
+    )
+  } else if (!hasData && (view.ggg.state === 'loading' || view.ggg.state === 'idle')) {
+    body = (
+      <div className="state">
+        <strong>Fetching market data</strong>
+        Downloading the last hour of exchange trades.
+      </div>
+    )
+  } else if (!hasData) {
+    body = (
+      <div className="state">
+        <strong>No data for this league yet</strong>
+        Nothing has been traded here in the newest hour GGG has published.
+      </div>
+    )
+  } else if (heldCount === 0) {
+    body = (
+      <div className="state">
+        <strong>Add your currency</strong>
+        Enter what you own on the left and the flips you can start will show here.
+      </div>
+    )
+  } else if (view.flips.length === 0) {
+    body = (
+      <div className="state">
+        <strong>No flips match right now</strong>
+        Try a lower minimum profit, allow more trades, or add more currency.
+      </div>
+    )
+  } else {
+    body = view.flips.map((f) => (
+      <FlipRow key={f.key} flip={f} selected={f.key === selected} onSelect={() => onSelect(f.key)} baseId={s.baseCurrency} now={now} />
+    ))
+  }
+
+  return (
+    <div className="panel">
+      <h4>Best flips for you</h4>
+      <div className="filters">
+        <label>
+          Min profit
+          <input
+            type="number"
+            step="0.5"
+            min="0"
+            value={minPct}
+            onChange={(e) => setMinPct(e.target.value)}
+            onBlur={() => {
+              const n = Number(minPct)
+              if (Number.isFinite(n) && n >= 0) void window.api.updateSettings({ minProfitPct: n / 100 })
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+          %
+        </label>
+        <label>
+          Up to
+          <select value={s.maxTrades} onChange={(e) => void window.api.updateSettings({ maxTrades: Number(e.target.value) })}>
+            {[2, 3, 4, 5, 6].map((n) => (
+              <option key={n} value={n}>
+                {n} trades
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Sort
+          <select value={s.sort} onChange={(e) => void window.api.updateSettings({ sort: e.target.value as SortKey })}>
+            <option value="profit">Profit</option>
+            <option value="percent">Profit %</option>
+            <option value="gold">Lowest gold</option>
+            <option value="trades">Fewest trades</option>
+          </select>
+        </label>
+      </div>
+      {body}
+      {view.hiddenByGold > 0 && (
+        <p className="note">
+          {view.hiddenByGold} more flip{view.hiddenByGold === 1 ? '' : 's'} hidden because {view.hiddenByGold === 1 ? 'it costs' : 'they cost'} more gold than you have.
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function App() {
+  const view = useView()
+  const now = useNow(1000)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const items = useMemo(() => new Map((view?.items ?? []).map((i) => [i.id, i])), [view?.items])
+
+  useEffect(() => {
+    if (!view) return
+    if (!selected || !view.flips.some((f) => f.key === selected)) setSelected(view.flips[0]?.key ?? null)
+  }, [view, selected])
+
+  if (!view) return null
+  const flip = view.flips.find((f) => f.key === selected) ?? null
+  const next = view.ggg.state === 'rate-limited' ? view.ggg.retryAt : view.ggg.nextCheckAt
+  const cooling = now < view.refreshReadyAt
+  const leagueOptions = view.endedLeague ? [view.endedLeague, ...view.leagues] : view.leagues
+  const problems = [statusLine(view.ggg, now), view.settings.ninjaEnabled ? statusLine(view.ninja, now)?.replace(/^/, 'poe.ninja: ') : null].filter(Boolean)
+
+  return (
+    <ItemsContext.Provider value={items}>
+      <div className="app">
+        <div className="topbar">
+          <div className="name">Flip Finder</div>
+          <div className="meta">
+            <select
+              className="pill"
+              aria-label="League"
+              value={view.endedLeague ?? view.league ?? ''}
+              onChange={(e) => void window.api.setLeague(e.target.value)}
+            >
+              {!view.league && !view.endedLeague && <option value="">Choose league</option>}
+              {leagueOptions.map((l) => (
+                <option key={l} value={l} disabled={l === view.endedLeague}>
+                  League: {l}
+                  {l === view.endedLeague ? ' (ended)' : ''}
+                </option>
+              ))}
+            </select>
+            <span>{view.ggg.dataTime ? `Data from ${formatAge(now - view.ggg.dataTime)}` : 'No data yet'}</span>
+            {view.ggg.state === 'loading' ? (
+              <span className="pill">Fetching…</span>
+            ) : (
+              next && <span className="pill">Next check in {formatCountdown(next - now)}</span>
+            )}
+            <button
+              className="btn"
+              disabled={cooling || view.ggg.state === 'loading'}
+              onClick={() => void window.api.refresh()}
+              title="Check for newer data now"
+            >
+              {cooling ? `Refresh (${formatCountdown(view.refreshReadyAt - now)})` : 'Refresh'}
+            </button>
+            <button className="btn" onClick={() => setSettingsOpen(true)}>
+              Settings
+            </button>
+          </div>
+        </div>
+        <div className="banners">
+          {view.endedLeague && (
+            <div className="banner warn">
+              {view.endedLeague} is no longer listed, so it has probably ended. Pick another league in the top bar.
+            </div>
+          )}
+          {!view.settings.contact.trim() && (
+            <div className="banner">
+              GGG asks apps to include a contact in their requests.
+              <button className="btn link" onClick={() => setSettingsOpen(true)}>
+                Add one in Settings
+              </button>
+            </div>
+          )}
+          {view.refreshMessage && <div className="banner">{view.refreshMessage}</div>}
+          {view.ggg.state === 'waiting' && view.ggg.dataTime && <div className="banner">{view.ggg.message} Showing the hour before.</div>}
+          {problems.length > 0 && view.ggg.dataTime && <div className="banner error">{problems.join(' ')}</div>}
+        </div>
+        <CurrencyPanel holdings={view.holdings} gold={view.gold} items={view.items} disabled={!view.league} />
+        <FlipsPanel view={view} now={now} selected={selected} onSelect={setSelected} />
+        <StepsPanel flip={flip} now={now} />
+        <div className="footer">
+          <span>Hourly data from GGG's Currency Exchange API{view.settings.ninjaEnabled ? ' and poe.ninja' : ''}. Always confirm the rate in-game.</span>
+          <span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>
+        </div>
+      </div>
+      {settingsOpen && <SettingsDialog view={view} onClose={() => setSettingsOpen(false)} />}
+    </ItemsContext.Provider>
+  )
+}

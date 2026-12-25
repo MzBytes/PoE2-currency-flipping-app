@@ -1,0 +1,194 @@
+import { useEffect, useState } from 'react'
+import { formatAge, formatAmount, formatGold, formatPct, formatRatio, type Flip, type ItemId, type Step } from '../../core'
+import type { HistoryPointView } from '../../shared/types'
+import { GoldIcon, ItemIcon, readLocal, useItemName, writeLocal } from './ui'
+
+export function FlipRow({ flip, selected, onSelect, baseId, now }: { flip: Flip; selected: boolean; onSelect: () => void; baseId: ItemId; now: number }) {
+  const name = useItemName()
+  return (
+    <button className={selected ? 'flip on' : 'flip'} onClick={onSelect} title={flip.route.map(name).join(' → ')}>
+      <div className="route">
+        {flip.route.map((id, i) => (
+          <span key={i} className="route">
+            {i > 0 && <span className="arrow">▶</span>}
+            <ItemIcon id={id} />
+          </span>
+        ))}
+        <span className="kind">{flip.kind === 'two-way' ? 'two-way' : `loop · ${flip.steps.length} trades`}</span>
+      </div>
+      <div className="profit">
+        +{formatAmount(flip.profit)} <ItemIcon id={flip.start} small />
+        <small>
+          {formatPct(flip.profitPct)}
+          {flip.start !== baseId && <> · ≈{formatAmount(flip.profitBase)} <ItemIcon id={baseId} small /></>}
+        </small>
+      </div>
+      <div className="gold">
+        <GoldIcon /> {formatGold(flip.gold)}
+        <small>{formatAge(now - flip.dataTime)}</small>
+      </div>
+    </button>
+  )
+}
+
+function FeeForm({ step, onDone }: { step: Step; onDone: () => void }) {
+  const [gold, setGold] = useState(String(step.gold))
+  const save = () => {
+    const n = Number(gold.replace(/[,\s]/g, ''))
+    if (Number.isFinite(n) && n >= 0) void window.api.recordGoldFee(step.from, step.give, n).then(onDone)
+  }
+  return (
+    <div className="fee-form">
+      Gold you paid
+      <input autoFocus inputMode="numeric" value={gold} onChange={(e) => setGold(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+      <button className="btn primary" onClick={save}>
+        Save
+      </button>
+      <button className="btn" onClick={onDone}>
+        Cancel
+      </button>
+    </div>
+  )
+}
+
+function HistoryChart({ a, b }: { a: ItemId; b: ItemId }) {
+  const [points, setPoints] = useState<HistoryPointView[] | null>(null)
+  const name = useItemName()
+  useEffect(() => {
+    let live = true
+    void window.api.pairHistory(a, b).then((p) => live && setPoints(p))
+    return () => {
+      live = false
+    }
+  }, [a, b])
+
+  // Show the rate the way round that reads as a number above 1.
+  const flip = points && points.length && Math.sqrt(points[points.length - 1].low * points[points.length - 1].high) < 1
+  const [x, y] = flip ? [b, a] : [a, b]
+  const data = (points ?? []).map((p) => (flip ? { time: p.time, low: 1 / p.high, high: 1 / p.low } : p))
+  const W = 300
+  const H = 64
+  const pad = 6
+  let body: React.ReactNode = null
+  if (data.length >= 2) {
+    const t0 = data[0].time
+    const t1 = data[data.length - 1].time
+    const lo = Math.min(...data.map((p) => p.low))
+    const hi = Math.max(...data.map((p) => p.high))
+    const span = hi - lo || hi * 0.01 || 1
+    const sx = (t: number) => pad + ((t - t0) / (t1 - t0 || 1)) * (W - 2 * pad)
+    const sy = (v: number) => H - pad - ((v - lo) / span) * (H - 2 * pad)
+    const band =
+      data.map((p, i) => `${i ? 'L' : 'M'}${sx(p.time).toFixed(1)},${sy(p.high).toFixed(1)}`).join(' ') +
+      ' ' +
+      [...data].reverse().map((p) => `L${sx(p.time).toFixed(1)},${sy(p.low).toFixed(1)}`).join(' ') +
+      ' Z'
+    const mid = data.map((p, i) => `${i ? 'L' : 'M'}${sx(p.time).toFixed(1)},${sy(Math.sqrt(p.low * p.high)).toFixed(1)}`).join(' ')
+    body = (
+      <>
+        <path d={band} fill="rgb(226 196 138 / 0.16)" />
+        <path d={mid} fill="none" stroke="#e2c48a" strokeWidth="1.5" />
+      </>
+    )
+  }
+  const last = data[data.length - 1]
+  return (
+    <div className="chart-row">
+      <div className="chart-label">
+        <ItemIcon id={x} small /> → <ItemIcon id={y} small />
+        {name(y)} per {name(x)}
+        {last && <span className="num"> · last hour {formatAmount(last.low)} to {formatAmount(last.high)}</span>}
+      </div>
+      {body ? (
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${name(y)} per ${name(x)} over time`}>
+          {body}
+        </svg>
+      ) : (
+        <div className="chart-empty">{points ? 'History builds up as hours are fetched' : 'Loading'}</div>
+      )}
+    </div>
+  )
+}
+
+export function StepsPanel({ flip, now }: { flip: Flip | null; now: number }) {
+  const name = useItemName()
+  const storeKey = flip ? `steps:${flip.key}:${flip.dataTime}` : ''
+  const [done, setDone] = useState<number[]>([])
+  const [feeStep, setFeeStep] = useState<number | null>(null)
+  useEffect(() => {
+    setDone(flip ? readLocal<number[]>(storeKey, []) : [])
+    setFeeStep(null)
+  }, [storeKey])
+
+  if (!flip) {
+    return (
+      <div className="panel detail">
+        <h4>Steps</h4>
+        <p className="hint">Pick a flip to see the orders to place.</p>
+      </div>
+    )
+  }
+
+  const toggle = (i: number) => {
+    const next = done.includes(i) ? done.filter((d) => d !== i) : [...done, i]
+    setDone(next)
+    writeLocal(storeKey, next)
+  }
+  const pairs = flip.steps
+    .map((s) => [s.from, s.to] as const)
+    .filter((p, i, all) => all.findIndex((q) => (q[0] === p[0] && q[1] === p[1]) || (q[0] === p[1] && q[1] === p[0])) === i)
+
+  return (
+    <div className="panel detail">
+      <h4>Steps</h4>
+      <p className="steps-title">{flip.route.map(name).join(' → ')}</p>
+      <p className="steps-sub">Check each rate in-game before placing the order.</p>
+      <p className="steps-sub">
+        Data from {formatAge(now - flip.dataTime)} ·{' '}
+        {flip.kind === 'two-way'
+          ? 'aims inside last hour’s range, so place it and wait for a fill'
+          : 'markets disagreed at their middle rates'}
+        {flip.limitedBy === 'liquidity' && ' · sized to what the market traded'}
+      </p>
+      {flip.steps.map((s, i) => (
+        <div className={done.includes(i) ? 'step done' : 'step'} key={i}>
+          <button className="box" aria-label={`Step ${i + 1} done`} aria-pressed={done.includes(i)} onClick={() => toggle(i)}>
+            {done.includes(i) ? '✓' : ''}
+          </button>
+          <div>
+            <div className="trade">
+              Sell {formatAmount(s.give)} <ItemIcon id={s.from} small /> → get {formatAmount(s.get)} <ItemIcon id={s.to} small />
+            </div>
+            <div className="ratio">
+              at {formatRatio(s.rate)} or better · <GoldIcon /> {formatGold(s.gold)}
+              {s.source === 'ninja' && ' · poe.ninja rate'}
+              {feeStep !== i && (
+                <>
+                  {' · '}
+                  <button className="btn link" onClick={() => setFeeStep(i)}>
+                    record fee
+                  </button>
+                </>
+              )}
+            </div>
+            {feeStep === i && <FeeForm step={s} onDone={() => setFeeStep(null)} />}
+          </div>
+        </div>
+      ))}
+      <div className="summary">
+        <span>
+          +{formatAmount(flip.profit)} <ItemIcon id={flip.start} small /> profit ({formatPct(flip.profitPct)})
+        </span>
+        <span>
+          <GoldIcon /> {formatGold(flip.gold)} gold
+        </span>
+      </div>
+      <div className="chart">
+        <h4>Ratio history</h4>
+        {pairs.map(([a, b]) => (
+          <HistoryChart key={`${a}|${b}`} a={a} b={b} />
+        ))}
+      </div>
+    </div>
+  )
+}
