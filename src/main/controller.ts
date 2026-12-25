@@ -1,8 +1,6 @@
 import {
   buildCatalog,
-  calibrate,
   DEFAULT_FINDER_OPTIONS,
-  DEFAULT_GOLD_MODEL,
   DEFAULT_RANK_OPTIONS,
   DIVINE,
   findFlips,
@@ -32,7 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   contact: '',
   ninjaEnabled: false,
   finder: DEFAULT_FINDER_OPTIONS,
-  gold: DEFAULT_GOLD_MODEL,
+  goldFees: {},
   minProfitPct: DEFAULT_RANK_OPTIONS.minProfitPct,
   maxTrades: DEFAULT_RANK_OPTIONS.maxTrades,
   sort: DEFAULT_RANK_OPTIONS.sort,
@@ -43,7 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 const MIN = 60_000
-const SETTINGS_VERSION = 3
+const SETTINGS_VERSION = 4
 const DAY = 86_400_000
 const REFRESH_COOLDOWN = MIN
 const NINJA_MANUAL_GAP = 10 * MIN
@@ -115,6 +113,13 @@ export class Controller {
         finder: { minLiquidityDivine: 20, volumeShare: 0.25, loopRate: 'instant', includeTwoWay: true },
         maxTrades: Math.min(6, Math.max(2, this.settings.maxTrades)),
       })
+      store.setSetting('settings', this.settings)
+    }
+    if (saved && savedVersion < 4) {
+      // 0.1.5 replaced the gold estimate with fees entered per currency.
+      const old = this.settings as unknown as { gold?: unknown; sort: string }
+      delete old.gold
+      if (old.sort === 'gold') this.settings.sort = 'profit'
       store.setSetting('settings', this.settings)
     }
     store.setSetting('settingsVersion', SETTINGS_VERSION)
@@ -368,30 +373,26 @@ export class Controller {
     return this.marketState
   }
 
-  private computeFlips(league: string): { flips: Flip[]; hiddenByGold: number; state: MarketState | null } {
+  private computeFlips(league: string): { flips: Flip[]; state: MarketState | null } {
     const state = this.market(league)
-    if (!state || state.market.edges.size === 0) return { flips: [], hiddenByGold: 0, state }
-    const holdings = this.store.holdings(league)
-    const gold = calibrate(this.settings.gold, this.store.goldFees(league))
+    if (!state || state.market.edges.size === 0) return { flips: [], state }
     const found = findFlips({
       market: state.market,
-      holdings,
+      holdings: this.store.holdings(league),
       divineValue: state.divineValue,
       baseValue: state.baseValue,
-      gold,
+      fees: this.settings.goldFees,
       allowed: new Set(state.catalog.keys()),
       // The "up to N trades" filter is also how long a loop the search looks for.
       options: { ...this.settings.finder, maxLoopLength: Math.max(3, this.settings.maxTrades), minGain: this.settings.minProfitPct },
     })
     const shown = this.settings.show === 'all' ? found : found.filter((f) => f.kind === this.settings.show)
     const ranked = rankFlips(shown, {
-      goldBalance: this.store.gold(league),
       minProfitPct: this.settings.minProfitPct,
       maxTrades: this.settings.maxTrades,
       sort: this.settings.sort,
-      tieTolerance: DEFAULT_RANK_OPTIONS.tieTolerance,
     })
-    return { flips: ranked.flips.slice(0, 100), hiddenByGold: ranked.hiddenByGold, state }
+    return { flips: ranked.slice(0, 100), state }
   }
 
   private checkNotifications() {
@@ -410,9 +411,7 @@ export class Controller {
 
   view(): AppView {
     const { league, ended } = this.activeLeague()
-    const { flips, hiddenByGold, state } = league ? this.computeFlips(league) : { flips: [], hiddenByGold: 0, state: null }
-    const records = league ? this.store.goldFees(league) : []
-    const cal = calibrate(this.settings.gold, records)
+    const { flips, state } = league ? this.computeFlips(league) : { flips: [], state: null }
     const values = (m?: Map<ItemId, number>) => {
       const out: Record<ItemId, number> = {}
       if (m && state) for (const id of state.catalog.keys()) if (m.has(id)) out[id] = m.get(id)!
@@ -426,15 +425,12 @@ export class Controller {
       endedLeague: ended,
       settings: this.settings,
       holdings: league ? this.store.holdings(league) : {},
-      gold: league ? this.store.gold(league) : 0,
       items: state?.items ?? [],
       flips,
-      hiddenByGold,
       ggg: { ...this.gggStatus, dataTime: state?.ggg?.windowEnd },
       ninja: { ...this.ninjaStatus, dataTime: ninjaSnap?.windowEnd },
       refreshReadyAt: this.refreshReadyAt,
       refreshMessage: Date.now() < this.refreshReadyAt ? this.refreshMessage : null,
-      goldCalibration: { samples: cal.samples, perDivine: cal.perDivine, flat: cal.flat },
       divineValue: values(state?.divineValue),
       baseValue: values(state?.baseValue),
       version: this.version,
@@ -469,25 +465,13 @@ export class Controller {
     this.broadcast()
   }
 
-  setGold(amount: number) {
-    const { league } = this.activeLeague()
-    if (!league) return
-    this.store.setGold(league, Math.max(0, amount))
-    this.broadcast()
-  }
-
-  recordGoldFee(item: ItemId, amount: number, gold: number) {
-    const { league } = this.activeLeague()
-    if (!league) return
-    const value = this.market(league)?.divineValue.get(item)
-    if (!value || !(amount > 0) || !(gold >= 0)) return
-    this.store.addGoldFee(league, { item, amount, valueDivine: amount * value, gold })
-    this.broadcast()
-  }
-
-  clearGoldFees() {
-    const { league } = this.activeLeague()
-    if (league) this.store.clearGoldFees(league)
+  /** Sets the gold fee per unit for a currency, or clears it with null. */
+  setGoldFee(item: ItemId, perUnit: number | null) {
+    const fees = { ...this.settings.goldFees }
+    if (perUnit === null || !(perUnit >= 0)) delete fees[item]
+    else fees[item] = perUnit
+    this.settings = { ...this.settings, goldFees: fees }
+    this.store.setSetting('settings', this.settings)
     this.broadcast()
   }
 

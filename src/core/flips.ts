@@ -1,4 +1,4 @@
-import { orderGold, type GoldCalibration } from './gold'
+import { orderGold, totalGold, type GoldFees } from './gold'
 import type { Market } from './market'
 import type { Edge, Flip, FlipKind, Holdings, ItemId, Step } from './types'
 
@@ -57,11 +57,12 @@ export const DEFAULT_FINDER_OPTIONS: FinderOptions = {
 export interface FinderInput {
   market: Market
   holdings: Holdings
-  /** Value of each item in Divine Orbs, for gold and liquidity. */
+  /** Value of each item in Divine Orbs, for liquidity checks. */
   divineValue: Map<ItemId, number>
   /** Value of each item in the chosen base currency, for profit. */
   baseValue: Map<ItemId, number>
-  gold: GoldCalibration
+  /** Gold fee per unit of each currency received. Missing currencies show as unknown. */
+  fees: GoldFees
   /** Only these items may appear in a route, usually the ones with a known name. */
   allowed?: Set<ItemId>
   options?: Partial<FinderOptions>
@@ -171,7 +172,7 @@ export function sizeFlip(kind: FlipKind, legs: Leg[], input: FinderInput, opts: 
     give: best.amounts[i].give,
     get: best.amounts[i].get,
     rate: leg.rate,
-    gold: orderGold(input.gold, leg.edge.from, best.amounts[i].give * (input.divineValue.get(leg.edge.from) ?? 0)),
+    gold: orderGold(input.fees, leg.edge.to, best.amounts[i].get),
     source: leg.edge.source,
     ...(kind === 'two-way' ? { waitMinutes: waitMinutes(leg.edge, best.amounts[i].give) } : {}),
   }))
@@ -188,7 +189,7 @@ export function sizeFlip(kind: FlipKind, legs: Leg[], input: FinderInput, opts: 
     profit,
     profitPct: profit / best.start,
     profitBase: profit * baseValue,
-    gold: steps.reduce((sum, x) => sum + x.gold, 0),
+    gold: totalGold(steps.map((x) => x.gold)),
     limitedBy,
     dataTime: Math.min(...legs.map((l) => l.edge.windowEnd)),
     ...(kind === 'two-way' ? { waitMinutes: steps.reduce((sum, x) => sum + (x.waitMinutes ?? 0), 0) } : {}),

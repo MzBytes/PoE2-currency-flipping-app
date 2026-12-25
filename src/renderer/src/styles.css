@@ -601,14 +601,56 @@ select.pill {
 
 .fee-form {
   display: flex;
+  flex-direction: column;
   gap: 6px;
-  margin-top: 6px;
-  align-items: center;
+  margin-top: 8px;
   font-size: 12px;
 }
 
+.fee-form label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .fee-form input {
-  width: 90px;
+  width: 100px;
+}
+
+.fee-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.unknown {
+  color: var(--warn);
+}
+
+.gold.unknown {
+  color: var(--warn);
+}
+
+.fee-missing {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--warn);
+  line-height: 1.6;
+}
+
+.fees .fee-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fees .fee-edit {
+  display: flex;
+  gap: 6px;
+}
+
+.fees .fee-edit input {
+  width: 100%;
 }
 
 .summary {

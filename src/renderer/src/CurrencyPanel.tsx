@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Holdings, ItemId } from '../../core'
 import type { ItemView } from '../../shared/types'
-import { GoldIcon, ItemIcon } from './ui'
+import { ItemIcon } from './ui'
 
 const show = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 
@@ -40,12 +40,11 @@ function AmountInput({ value, onSave, label }: { value: number; onSave: (n: numb
 
 interface Props {
   holdings: Holdings
-  gold: number
   items: ItemView[]
   disabled: boolean
 }
 
-export function CurrencyPanel({ holdings, gold, items, disabled }: Props) {
+export function CurrencyPanel({ holdings, items, disabled }: Props) {
   const [picking, setPicking] = useState(false)
   const [query, setQuery] = useState('')
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
@@ -82,12 +81,6 @@ export function CurrencyPanel({ holdings, gold, items, disabled }: Props) {
           </button>
         </div>
       ))}
-      <div className="inv-row gold-row">
-        <GoldIcon small={false} />
-        <span className="label">Gold</span>
-        <AmountInput label="Gold" value={gold} onSave={(n) => void window.api.setGold(n)} />
-        <span className="remove" />
-      </div>
       {!disabled && (
         <button className="add" onClick={() => setPicking((p) => !p)}>
           {picking ? 'Close' : '+ Add currency'}

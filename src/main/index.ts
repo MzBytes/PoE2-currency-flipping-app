@@ -71,13 +71,11 @@ function registerIpc() {
   ipcMain.handle('holding:set', (_e, item: ItemId, amount: number | null) =>
     controller.setHolding(String(item), amount === null ? null : Number(amount)),
   )
-  ipcMain.handle('gold:set', (_e, amount: number) => controller.setGold(Number(amount)))
   ipcMain.handle('settings:update', (_e, patch: DeepPartial<Settings>) => controller.saveSettings(patch))
   ipcMain.handle('refresh', () => controller.refresh())
-  ipcMain.handle('goldFee:add', (_e, item: ItemId, amount: number, gold: number) =>
-    controller.recordGoldFee(String(item), Number(amount), Number(gold)),
+  ipcMain.handle('goldFee:set', (_e, item: ItemId, perUnit: number | null) =>
+    controller.setGoldFee(String(item), perUnit === null ? null : Number(perUnit)),
   )
-  ipcMain.handle('goldFee:clear', () => controller.clearGoldFees())
   ipcMain.handle('update:install', () => updater.download())
   ipcMain.handle('update:dismiss', () => updater.dismiss())
   ipcMain.handle('history:get', (_e, a: ItemId, b: ItemId) => controller.pairHistory(String(a), String(b)))

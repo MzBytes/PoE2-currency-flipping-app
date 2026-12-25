@@ -22,7 +22,7 @@
 
 ![Main window: your currency on the left, ranked flips in the middle, the steps for the selected flip on the right](docs/screenshots/main.png)
 
-You enter the currency and gold you have and pick your league. The app pulls the latest hour of exchange data and lists the flips you can start right now, best first. Click one to get the exact orders to place.
+You enter the currency you have and pick your league. The app pulls the latest hour of exchange data and lists the flips you can start right now, best first. Click one to get the exact orders to place.
 
 It only reads public market data. It never touches the game client, its files or its memory, and never sends input to the game. Every rate it shows is a starting point: check the real rate in-game before you place an order.
 
@@ -30,21 +30,21 @@ It only reads public market data. It never touches the game client, its files or
 
 - **Loops.** Trades through 3 to 6 currencies (A → B → C → A) that end with more than you started with, priced at rates that actually traded last hour and sized to what you hold.
 - **Quick two-way flips.** Buy low, sell high on busy markets only, with an estimate of how long each order takes to fill.
-- **Gold on everything.** Every flip and every step shows its estimated gold cost. Flips you can't afford are hidden, and among flips with similar profit the cheaper one in gold comes first. Record the real fee after a trade and the estimate learns from it.
+- **Gold per order.** Every step and every flip shows its gold cost, worked out from the fee you enter for each currency. Until a currency has a fee, gold shows as unknown; it never hides or reorders flips.
 - **Step-by-step orders.** Ratios, amounts and icons for each order, a checkbox to tick it off, and how old the data is.
 - **Ratio history.** A small chart for each pair in the selected flip.
-- **Per-league data.** Each league keeps its own currency, gold, history and recorded fees. If your league ends, the app tells you and asks you to pick another.
+- **Per-league data.** Each league keeps its own currency and history. If your league ends, the app tells you and asks you to pick another.
 - **Fresh data, politely fetched.** Checks for new data a couple of minutes after each hour, with a Refresh button for checking straight away. It follows every rate limit.
 - **Updates itself.** When a new version is out, the app asks if you want it and installs it for you.
 - **Extras.** Optional poe.ninja prices, optional Windows notifications for big flips, and real in-game icons cached on your PC.
 
 <table>
   <tr>
-    <td width="34%"><img src="docs/screenshots/steps.png" alt="Steps for a 4-trade loop: each order with its ratio and gold, and the total profit"></td>
-    <td><img src="docs/screenshots/settings.png" alt="Settings: base currency, flip finding limits, gold estimate, notifications"></td>
+    <td width="34%"><img src="docs/screenshots/steps.png" alt="Steps for a 4-trade loop: each order with its ratio and gold, unknown where a fee is missing"></td>
+    <td><img src="docs/screenshots/settings.png" alt="Settings: base currency, flip finding limits, gold fees, notifications"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Orders to place, with gold per step</sub></td>
+    <td align="center"><sub>Orders to place, with gold per step once its fee is entered</sub></td>
     <td align="center"><sub>Everything the math uses is adjustable</sub></td>
   </tr>
 </table>
@@ -54,7 +54,7 @@ It only reads public market data. It never touches the game client, its files or
 1. Download `PoE2-Flip-Finder-Setup-<version>.exe` from the [latest release](https://github.com/MzBytes/PoE2-currency-flipping-app/releases/latest).
 2. Run it. The installer isn't code-signed, so Windows SmartScreen may warn you the first time. Click **More info**, then **Run anyway**.
 3. Open Settings and add a contact (an email address or Discord name). GGG asks every app to include one in its requests.
-4. Pick your league, enter your currency and gold, and you're set.
+4. Pick your league and enter your currency. Gold shows as unknown until you enter fees; see [Gold](#gold).
 
 ## Updates
 
@@ -124,7 +124,7 @@ For each pair it uses:
 The app looks for loops: trade A for B, B for C, and so on, until you're back to A with more than you started with. That happens when markets disagree. For example, Chaos may buy a Perfect Iron Rune cheaper than the Exalted Orbs that rune sells for imply.
 
 - Every step is priced at the **worst rate traded last hour** by default. An order placed now at that rate or better should fill straight away. Settings can switch this to last hour's average rate, which finds more loops but fills more slowly.
-- **Up to N trades** in the filter bar is an upper limit: "up to 5" lists two-way flips and loops of 3, 4 and 5 trades. Allowing more trades usually finds more loops, at the cost of more orders and more gold.
+- **Up to N trades** in the filter bar is an upper limit: "up to 5" lists two-way flips and loops of 3, 4 and 5 trades. Allowing more trades usually finds more loops, at the cost of more orders.
 - A step is skipped if its market traded less than 20 Divine worth last hour, if its rate moved more than 30% within the hour, or if its rate is more than 15% away from what the rest of the market implies. Those are almost always one odd trade, not a real chance.
 - Every currency you hold is tried as a starting point, and each one gets its own version of a loop, sized to that stack. Hold Chaos and Exalted and you'll see a loop's Chaos version and its Exalted version.
 
@@ -136,7 +136,7 @@ The app checks every route that starts and ends at a currency you hold, through 
 2. **An exact bound.** Before searching from a currency, a backward pass works out, for every item and every number of trades left, the best possible return to that currency. A partial route that can't reach the minimum profit even with the best possible ending is dropped with everything after it. The bound can only overestimate, so no profitable route is ever skipped; the tests check this against a brute-force search on random markets.
 3. **Only trustworthy markets.** Market directions that fail the volume, range or distance checks above are left out before the search. On the raw data, one-off trades at absurd ratios produce millions of fake "profitable" loops; after the checks, a real hour has a few dozen.
 
-Only routes that pass are sized for whole-unit rounding and priced in gold, then sorted by profit.
+Only routes that pass are sized for whole-unit rounding, then sorted by profit and given their gold cost.
 
 ### Two-way flips
 
@@ -164,23 +164,27 @@ Profit is shown in the currency you start and end with, as a percentage, and as 
 
 ### Gold
 
-GGG doesn't publish the gold fee formula, so each order is estimated as:
+The exchange charges gold for each unit of the currency you receive, the "I want" side of the order. If 1 Divine Orb costs 800 gold, 3 cost 2,400. The app uses exactly that:
 
 ```
-gold = flat + per-Divine rate × value of what you're selling, in Divine
+gold for an order = fee per unit of the currency received × amount received
 ```
 
-The starting numbers are 100 flat and 1,000 per Divine, both editable in Settings. They're a guess.
+You enter the fee per unit for each currency, and it applies to every trade into that currency in every league:
 
-To make it accurate, click "record fee" on a step after trading and enter the gold the game actually charged. The app fits the per-Divine rate to your records (least squares). Once a currency has 3 or more records, it gets its own rate. Records are kept per league and can be cleared in Settings.
+- **From a step:** click **set fee** on a step and type the total gold the game shows for that order. The app divides by the amount received and saves the per-unit fee. **edit fee** corrects one.
+- **In Settings:** the **Gold fees** list shows every fee you've entered, where you can change, remove or add them.
+
+Until a currency has a fee, steps that receive it show **gold unknown**, and so does the flip's total. The steps panel lists which currencies are missing. Most loops pass through Divine, Exalted or Chaos, so entering those three covers a lot.
+
+Gold only describes a flip. It doesn't filter or sort anything.
 
 ### Ranking
 
 1. Drop flips below the minimum profit or above the maximum number of trades.
-2. Hide flips that cost more gold than you have (the list says how many were hidden).
-3. Sort by profit in your base currency. Flips within 5% of each other count as similar, and the one that costs less gold goes first.
+2. Sort by profit in your base currency, with fewer trades first on a tie.
 
-You can also sort by profit %, lowest gold or fewest trades.
+You can also sort by profit % or fewest trades.
 
 ## Names and icons
 
@@ -203,15 +207,14 @@ poe.ninja prices each currency against Divine and Exalted only, with one rate pe
 - The data is hourly and always at least a little old. Prices move, so treat every flip as a lead, not a promise.
 - Low and high come from actual trades, which can include one-off panic sells. The settings above filter most of these, but not all.
 - Liquidity is estimated from last hour's volume and stock. Your order can still sit unfilled.
-- Gold estimates are only as good as the numbers you give them. Record a few real fees.
 
 ## Data storage
 
-Everything is kept in a SQLite file in the app's data folder (`%APPDATA%\PoE2 Flip Finder`): fetched market data per league (7 days by default), your currency and gold, settings, recorded gold fees and cached icons.
+Everything is kept in a SQLite file in the app's data folder (`%APPDATA%\PoE2 Flip Finder`): fetched market data per league (7 days by default), your currency, settings including gold fees, and cached icons.
 
 ## Project layout
 
-- `src/core`: flip finding, gold estimate, ranking, schedule and parsing. Plain TypeScript with no Electron or Node dependencies, covered by the tests in `test/` (fixtures are trimmed real API responses).
+- `src/core`: flip finding, gold fees, ranking, schedule and parsing. Plain TypeScript with no Electron or Node dependencies, covered by the tests in `test/` (fixtures are trimmed real API responses).
 - `src/main`: Electron main process: fetching, rate limiting, SQLite, scheduling, icon cache, notifications and updates.
 - `src/preload`: the small API the window is allowed to call.
 - `src/renderer`: the React UI.

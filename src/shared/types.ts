@@ -1,4 +1,4 @@
-import type { FinderOptions, Flip, GoldModel, Holdings, ItemId, SortKey, SourceId } from '../core'
+import type { FinderOptions, Flip, GoldFees, Holdings, ItemId, SortKey, SourceId } from '../core'
 
 export interface Settings {
   league: string | null
@@ -7,7 +7,8 @@ export interface Settings {
   contact: string
   ninjaEnabled: boolean
   finder: FinderOptions
-  gold: GoldModel
+  /** Gold per unit of each currency received, entered by the user. */
+  goldFees: GoldFees
   minProfitPct: number
   maxTrades: number
   sort: SortKey
@@ -55,16 +56,13 @@ export interface AppView {
   endedLeague: string | null
   settings: Settings
   holdings: Holdings
-  gold: number
   items: ItemView[]
   flips: Flip[]
-  hiddenByGold: number
   ggg: SourceStatus
   ninja: SourceStatus
   /** Manual refresh is allowed again from this time, unix ms. */
   refreshReadyAt: number
   refreshMessage: string | null
-  goldCalibration: { samples: number; perDivine: number; flat: number }
   divineValue: Record<ItemId, number>
   baseValue: Record<ItemId, number>
   version: string
@@ -82,11 +80,9 @@ export interface Api {
   onView(cb: (view: AppView) => void): () => void
   setLeague(league: string): Promise<void>
   setHolding(item: ItemId, amount: number | null): Promise<void>
-  setGold(amount: number): Promise<void>
   updateSettings(patch: DeepPartial<Settings>): Promise<void>
   refresh(): Promise<void>
-  recordGoldFee(item: ItemId, amount: number, gold: number): Promise<void>
-  clearGoldFees(): Promise<void>
+  setGoldFee(item: ItemId, perUnit: number | null): Promise<void>
   pairHistory(a: ItemId, b: ItemId): Promise<HistoryPointView[]>
   installUpdate(): Promise<void>
   dismissUpdate(): Promise<void>

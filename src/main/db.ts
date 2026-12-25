@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { GoldRecord, Holdings, ItemId, Quote, Snapshot, SourceId } from '../core'
+import type { Holdings, ItemId, Quote, Snapshot, SourceId } from '../core'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS holdings (
   league TEXT NOT NULL, item TEXT NOT NULL, amount REAL NOT NULL,
   PRIMARY KEY (league, item)
 );
-CREATE TABLE IF NOT EXISTS gold (league TEXT PRIMARY KEY, amount REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS batches (
   id INTEGER PRIMARY KEY,
   source TEXT NOT NULL, league TEXT NOT NULL,
@@ -24,11 +23,6 @@ CREATE TABLE IF NOT EXISTS quotes (
 );
 CREATE INDEX IF NOT EXISTS quotes_batch ON quotes (batch_id);
 CREATE INDEX IF NOT EXISTS quotes_pair ON quotes (a, b);
-CREATE TABLE IF NOT EXISTS gold_fees (
-  id INTEGER PRIMARY KEY,
-  league TEXT NOT NULL, item TEXT NOT NULL, amount REAL NOT NULL,
-  value_divine REAL NOT NULL, gold REAL NOT NULL, recorded_at INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS icons (
   url TEXT PRIMARY KEY, content_type TEXT NOT NULL, data BLOB NOT NULL, fetched_at INTEGER NOT NULL
 );
@@ -78,7 +72,7 @@ export class Store {
       .run(key, JSON.stringify(value), fetchedAt)
   }
 
-  // holdings and gold -------------------------------------------------------
+  // holdings ----------------------------------------------------------------
 
   holdings(league: string): Holdings {
     const rows = this.db.prepare('SELECT item, amount FROM holdings WHERE league = ?').all(league) as {
@@ -96,15 +90,6 @@ export class Store {
         .prepare('INSERT OR REPLACE INTO holdings (league, item, amount) VALUES (?, ?, ?)')
         .run(league, item, amount)
     }
-  }
-
-  gold(league: string): number {
-    const row = this.db.prepare('SELECT amount FROM gold WHERE league = ?').get(league) as { amount: number } | undefined
-    return row?.amount ?? 0
-  }
-
-  setGold(league: string, amount: number) {
-    this.db.prepare('INSERT OR REPLACE INTO gold (league, amount) VALUES (?, ?)').run(league, amount)
   }
 
   // market batches ----------------------------------------------------------
@@ -194,27 +179,6 @@ export class Store {
 
   pruneBatches(olderThan: number) {
     this.db.prepare('DELETE FROM batches WHERE window_end < ?').run(olderThan)
-  }
-
-  // gold fees ---------------------------------------------------------------
-
-  goldFees(league: string): GoldRecord[] {
-    const rows = this.db
-      .prepare('SELECT item, amount, value_divine, gold FROM gold_fees WHERE league = ? ORDER BY recorded_at')
-      .all(league) as { item: string; amount: number; value_divine: number; gold: number }[]
-    return rows.map((r) => ({ item: r.item, amount: r.amount, valueDivine: r.value_divine, gold: r.gold }))
-  }
-
-  addGoldFee(league: string, r: GoldRecord) {
-    this.db
-      .prepare(
-        'INSERT INTO gold_fees (league, item, amount, value_divine, gold, recorded_at) VALUES (?, ?, ?, ?, ?, ?)',
-      )
-      .run(league, r.item, r.amount, r.valueDivine, r.gold, Date.now())
-  }
-
-  clearGoldFees(league: string) {
-    this.db.prepare('DELETE FROM gold_fees WHERE league = ?').run(league)
   }
 
   // icons -------------------------------------------------------------------

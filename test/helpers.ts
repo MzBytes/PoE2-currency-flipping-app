@@ -1,4 +1,4 @@
-import { calibrate, DEFAULT_GOLD_MODEL, Market, snapshotsFromGgg, valuate, DIVINE } from '../src/core'
+import { Market, snapshotsFromGgg, valuate, DIVINE } from '../src/core'
 import type { FinderInput, GggMarket, GggResponse, Holdings, ItemId } from '../src/core'
 
 export const D = DIVINE
@@ -40,7 +40,7 @@ export function input(markets: GggMarket[], holdings: Holdings, extra: Partial<F
     holdings,
     divineValue,
     baseValue: divineValue,
-    gold: calibrate(DEFAULT_GOLD_MODEL, []),
+    fees: {},
     ...extra,
   }
 }

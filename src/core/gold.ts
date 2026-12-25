@@ -1,72 +1,30 @@
 import type { ItemId } from './types'
 
 /**
- * Gold paid per order is estimated as `flat + perDivine * value`, where value
- * is what the sold currency is worth in Divine Orbs. GGG doesn't publish the
- * real formula, so both numbers are settings and `perDivine` is refined from
- * fees the player records.
+ * Gold fee per unit of each currency, keyed by the currency you receive (the
+ * "I want" side of the order). The exchange charges the same fee for every
+ * unit, so 1 Divine Orb at 800 gold means 3 cost 2,400.
  */
-export interface GoldModel {
-  flat: number
-  perDivine: number
+export type GoldFees = Record<ItemId, number>
+
+/** Gold for an order that receives `amount` of `item`, or null if that currency's fee isn't known yet. */
+export function orderGold(fees: GoldFees, item: ItemId, amount: number): number | null {
+  const perUnit = fees[item]
+  if (perUnit === undefined || !(perUnit >= 0)) return null
+  return Math.round(perUnit * amount)
 }
 
-export const DEFAULT_GOLD_MODEL: GoldModel = { flat: 100, perDivine: 1000 }
-
-export interface GoldRecord {
-  item: ItemId
-  amount: number
-  /** Value of `amount` in Divine Orbs when it was recorded. */
-  valueDivine: number
-  gold: number
-}
-
-export interface GoldCalibration {
-  flat: number
-  perDivine: number
-  perItem: Map<ItemId, number>
-  samples: number
-}
-
-/** Minimum records for one currency before it gets its own rate. */
-export const PER_ITEM_MIN_SAMPLES = 3
-
-/** Least-squares slope through the origin of (value, gold - flat). */
-function fitSlope(records: GoldRecord[], flat: number): number | null {
-  let num = 0
-  let den = 0
-  for (const r of records) {
-    if (!(r.valueDivine > 0) || !(r.gold >= 0)) continue
-    num += r.valueDivine * (r.gold - flat)
-    den += r.valueDivine * r.valueDivine
+/** Adds up order fees; null if any of them is unknown. */
+export function totalGold(fees: (number | null)[]): number | null {
+  let sum = 0
+  for (const f of fees) {
+    if (f === null) return null
+    sum += f
   }
-  if (den === 0) return null
-  return Math.max(0, num / den)
+  return sum
 }
 
-export function calibrate(model: GoldModel, records: GoldRecord[]): GoldCalibration {
-  const perItem = new Map<ItemId, number>()
-  const byItem = new Map<ItemId, GoldRecord[]>()
-  for (const r of records) {
-    const list = byItem.get(r.item) ?? []
-    list.push(r)
-    byItem.set(r.item, list)
-  }
-  for (const [item, list] of byItem) {
-    if (list.length < PER_ITEM_MIN_SAMPLES) continue
-    const k = fitSlope(list, model.flat)
-    if (k !== null) perItem.set(item, k)
-  }
-  const global = fitSlope(records, model.flat)
-  return {
-    flat: model.flat,
-    perDivine: global ?? model.perDivine,
-    perItem,
-    samples: records.length,
-  }
-}
-
-export function orderGold(cal: GoldCalibration, item: ItemId, valueDivine: number): number {
-  const k = cal.perItem.get(item) ?? cal.perDivine
-  return Math.max(0, Math.round(cal.flat + k * Math.max(0, valueDivine)))
+/** Per-unit fee from the total gold the game showed for an order receiving `amount` units. */
+export function feePerUnit(totalGold: number, amount: number): number {
+  return totalGold / amount
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { formatAge, formatAmount, formatGold, formatPct, formatRatio, formatWait, type Flip, type ItemId, type Step } from '../../core'
+import { feePerUnit, formatAge, formatAmount, formatGold, formatPct, formatRatio, formatWait, type Flip, type ItemId, type Step } from '../../core'
 import type { HistoryPointView } from '../../shared/types'
 import { GoldIcon, ItemIcon, readLocal, useItemName, writeLocal } from './ui'
 
@@ -31,30 +31,55 @@ export function FlipRow({ flip, selected, onSelect, baseId, now }: { flip: Flip;
           {flip.start !== baseId && <> · ≈{formatAmount(flip.profitBase)} <ItemIcon id={baseId} small /></>}
         </small>
       </div>
-      <div className="gold">
-        <GoldIcon /> {formatGold(flip.gold)}
+      <div className={flip.gold === null ? 'gold unknown' : 'gold'}>
+        <GoldIcon /> {flip.gold === null ? 'unknown' : formatGold(flip.gold)}
         <small>{formatAge(now - flip.dataTime)}</small>
       </div>
     </button>
   )
 }
 
+/**
+ * Saves the fee for the currency an order receives. You type the total gold
+ * the game shows for this order and the app turns it into a per-unit fee.
+ */
 function FeeForm({ step, onDone }: { step: Step; onDone: () => void }) {
-  const [gold, setGold] = useState(String(step.gold))
+  const name = useItemName()
+  const [gold, setGold] = useState(step.gold === null ? '' : String(step.gold))
+  const total = Number(gold.replace(/[,\s]/g, ''))
+  const valid = gold.trim() !== '' && Number.isFinite(total) && total >= 0
+  const perUnit = valid ? feePerUnit(total, step.get) : null
   const save = () => {
-    const n = Number(gold.replace(/[,\s]/g, ''))
-    if (Number.isFinite(n) && n >= 0) void window.api.recordGoldFee(step.from, step.give, n).then(onDone)
+    if (perUnit !== null) void window.api.setGoldFee(step.to, perUnit).then(onDone)
   }
   return (
     <div className="fee-form">
-      Gold you paid
-      <input autoFocus inputMode="numeric" value={gold} onChange={(e) => setGold(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
-      <button className="btn primary" onClick={save}>
-        Save
-      </button>
-      <button className="btn" onClick={onDone}>
-        Cancel
-      </button>
+      <label>
+        Gold the game shows for getting {formatAmount(step.get)} <ItemIcon id={step.to} small />
+        <input
+          autoFocus
+          inputMode="numeric"
+          value={gold}
+          onChange={(e) => setGold(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save()
+            if (e.key === 'Escape') onDone()
+          }}
+        />
+      </label>
+      {perUnit !== null && (
+        <span className="hint">
+          = {formatAmount(perUnit)} gold per {name(step.to)}, used for every trade into it
+        </span>
+      )}
+      <span className="fee-actions">
+        <button className="btn primary" disabled={perUnit === null} onClick={save}>
+          Save
+        </button>
+        <button className="btn" onClick={onDone}>
+          Cancel
+        </button>
+      </span>
     </div>
   )
 }
@@ -142,6 +167,7 @@ export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: nu
     setDone(next)
     writeLocal(storeKey, next)
   }
+  const missing = [...new Set(flip.steps.filter((s) => s.gold === null).map((s) => s.to))]
   const pairs = flip.steps
     .map((s) => [s.from, s.to] as const)
     .filter((p, i, all) => all.findIndex((q) => (q[0] === p[0] && q[1] === p[1]) || (q[0] === p[1] && q[1] === p[0])) === i)
@@ -170,14 +196,15 @@ export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: nu
               Sell {formatAmount(s.give)} <ItemIcon id={s.from} small /> → get {formatAmount(s.get)} <ItemIcon id={s.to} small />
             </div>
             <div className="ratio">
-              at {formatRatio(s.rate)} or better · <GoldIcon /> {formatGold(s.gold)}
+              at {formatRatio(s.rate)} or better · <GoldIcon />{' '}
+              {s.gold === null ? <span className="unknown">gold unknown</span> : formatGold(s.gold)}
               {s.waitMinutes !== undefined && ` · fills in ${fillTime(s.waitMinutes)}`}
               {s.source === 'ninja' && ' · poe.ninja rate'}
               {feeStep !== i && (
                 <>
                   {' · '}
                   <button className="btn link" onClick={() => setFeeStep(i)}>
-                    record fee
+                    {s.gold === null ? 'set fee' : 'edit fee'}
                   </button>
                 </>
               )}
@@ -191,9 +218,21 @@ export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: nu
           +{formatAmount(flip.profit)} <ItemIcon id={flip.start} small /> profit ({formatPct(flip.profitPct)})
         </span>
         <span>
-          <GoldIcon /> {formatGold(flip.gold)} gold
+          <GoldIcon /> {flip.gold === null ? 'gold unknown' : `${formatGold(flip.gold)} gold`}
         </span>
       </div>
+      {missing.length > 0 && (
+        <p className="fee-missing">
+          Gold is unknown until you enter the fee for{' '}
+          {missing.map((id, k) => (
+            <span key={id}>
+              {k > 0 && (k === missing.length - 1 ? ' and ' : ', ')}
+              <ItemIcon id={id} small /> {name(id)}
+            </span>
+          ))}
+          . Use <b>set fee</b> on a step when you place that order in-game; one fee covers every trade into that currency.
+        </p>
+      )}
       <div className="chart">
         <h4>Ratio history</h4>
         {pairs.map(([a, b]) => (

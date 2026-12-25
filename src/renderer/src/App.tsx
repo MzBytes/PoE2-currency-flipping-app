@@ -130,15 +130,15 @@ function FlipsPanel({ view, now, selected, onSelect }: { view: AppView; now: num
           <select value={s.sort} onChange={(e) => void window.api.updateSettings({ sort: e.target.value as SortKey })}>
             <option value="profit">Profit</option>
             <option value="percent">Profit %</option>
-            <option value="gold">Lowest gold</option>
             <option value="trades">Fewest trades</option>
           </select>
         </label>
       </div>
       {body}
-      {view.hiddenByGold > 0 && (
+      {view.flips.some((f) => f.gold === null) && (
         <p className="note">
-          {view.hiddenByGold} more flip{view.hiddenByGold === 1 ? '' : 's'} hidden because {view.hiddenByGold === 1 ? 'it costs' : 'they cost'} more gold than you have.
+          Gold shows as unknown where a currency's fee hasn't been entered yet. Pick a flip and use <b>set fee</b> on a step when
+          you place that order, or add fees in Settings.
         </p>
       )}
     </div>
@@ -269,7 +269,7 @@ export function App() {
           {view.ggg.state === 'waiting' && view.ggg.dataTime && <div className="banner">{view.ggg.message} Showing the hour before.</div>}
           {problems.length > 0 && view.ggg.dataTime && <div className="banner error">{problems.join(' ')}</div>}
         </div>
-        <CurrencyPanel holdings={view.holdings} gold={view.gold} items={view.items} disabled={!view.league} />
+        <CurrencyPanel holdings={view.holdings} items={view.items} disabled={!view.league} />
         <FlipsPanel view={view} now={now} selected={selected} onSelect={setSelected} />
         <StepsPanel flip={flip} now={now} loopRate={view.settings.finder.loopRate} />
         <div className="footer">

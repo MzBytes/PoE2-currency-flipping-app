@@ -1,64 +1,54 @@
 import { describe, expect, it } from 'vitest'
-import { calibrate, findTwoWay, orderGold, rankFlips, DEFAULT_RANK_OPTIONS } from '../src/core'
-import { C, D, E, input, market } from './helpers'
+import { feePerUnit, findLoops, findTwoWay, orderGold, rankFlips, totalGold, DEFAULT_RANK_OPTIONS } from '../src/core'
+import { A, C, D, E, input, market } from './helpers'
 
-const model = { flat: 100, perDivine: 1000 }
-
-describe('gold estimate', () => {
-  it('uses the configured numbers with no recorded fees', () => {
-    const cal = calibrate(model, [])
-    expect(cal.samples).toBe(0)
-    expect(orderGold(cal, E, 3)).toBe(3100)
-    expect(orderGold(cal, E, 0)).toBe(100)
+describe('gold fees', () => {
+  it('charges the fee of the currency received, per unit', () => {
+    const fees = { [D]: 800 }
+    expect(orderGold(fees, D, 1)).toBe(800)
+    expect(orderGold(fees, D, 3)).toBe(2400)
   })
 
-  it('fits the per-Divine rate to recorded fees', () => {
-    // Fees of 100 + 1500 per Divine.
-    const records = [
-      { item: C, amount: 210, valueDivine: 1, gold: 1600 },
-      { item: E, amount: 400, valueDivine: 4, gold: 6100 },
-    ]
-    const cal = calibrate(model, records)
-    expect(cal.perDivine).toBeCloseTo(1500)
-    expect(orderGold(cal, D, 2)).toBe(3100)
+  it('is unknown until that currency has a fee', () => {
+    expect(orderGold({ [D]: 800 }, E, 10)).toBeNull()
+    expect(orderGold({ [E]: 0 }, E, 10)).toBe(0)
   })
 
-  it('gives a currency its own rate once it has enough records', () => {
-    const records = [
-      { item: C, amount: 1, valueDivine: 1, gold: 600 },
-      { item: C, amount: 1, valueDivine: 2, gold: 1100 },
-      { item: C, amount: 1, valueDivine: 3, gold: 1600 },
-      { item: E, amount: 1, valueDivine: 1, gold: 2100 },
-    ]
-    const cal = calibrate(model, records)
-    expect(cal.perItem.get(C)).toBeCloseTo(500)
-    expect(cal.perItem.has(E)).toBe(false)
-    expect(orderGold(cal, C, 4)).toBe(2100)
+  it('totals a flip only when every order is known', () => {
+    expect(totalGold([800, 1200])).toBe(2000)
+    expect(totalGold([800, null])).toBeNull()
   })
 
-  it('charges every step of a flip', () => {
-    const anchors = [market(D, E, 100, 100), market(D, C, 210, 210)]
-    const [f] = findTwoWay(input([...anchors, market(E, C, 2, 2.205)], { [E]: 300 }))
-    // Each order costs 100 plus 1,000 per Divine of what it sells (1 E = 0.01 D, 1 C = 1/210 D).
-    expect(f.steps[0].gold).toBe(Math.round(100 + 1000 * f.steps[0].give * 0.01))
-    expect(f.steps[1].gold).toBe(Math.round(100 + (1000 * f.steps[1].give) / 210))
-    expect(f.gold).toBe(f.steps[0].gold + f.steps[1].gold)
+  it('turns the total the game shows into a per-unit fee', () => {
+    expect(feePerUnit(2400, 3)).toBe(800)
   })
 })
 
-describe('affordability', () => {
+describe('gold on flips', () => {
   const anchors = [market(D, E, 100, 100), market(D, C, 210, 210)]
-  const flips = findTwoWay(input([...anchors, market(E, C, 2, 2.205)], { [E]: 300 }))
 
-  it('hides flips that cost more gold than you have', () => {
-    const r = rankFlips(flips, { ...DEFAULT_RANK_OPTIONS, goldBalance: 1000 })
-    expect(r.flips).toEqual([])
-    expect(r.hiddenByGold).toBe(1)
+  it('prices each step by what it receives', () => {
+    const [f] = findTwoWay(input([...anchors, market(E, C, 2, 2.205)], { [E]: 300 }, { fees: { [C]: 2, [E]: 5 } }))
+    // Step 1 gets Chaos, step 2 gets Exalted back.
+    expect(f.steps[0].gold).toBe(2 * f.steps[0].get)
+    expect(f.steps[1].gold).toBe(5 * f.steps[1].get)
+    expect(f.gold).toBe(f.steps[0].gold! + f.steps[1].gold!)
   })
 
-  it('shows them once you have the gold', () => {
-    const r = rankFlips(flips, { ...DEFAULT_RANK_OPTIONS, goldBalance: 10_000 })
-    expect(r.flips).toHaveLength(1)
-    expect(r.hiddenByGold).toBe(0)
+  it('shows gold as unknown when a step has no fee', () => {
+    const m = [market(D, E, 100, 100), market(E, C, 2.1, 2.1), market(D, C, 200, 200)]
+    const [f] = findLoops(input(m, { [D]: 100 }, { fees: { [E]: 1, [D]: 800 } }))
+    // D -> E -> C -> D: the Chaos step has no fee.
+    expect(f.steps.map((s) => s.gold === null)).toEqual([false, true, false])
+    expect(f.gold).toBeNull()
+  })
+
+  it('never hides or reorders flips because of gold', () => {
+    const m = [market(D, E, 100, 100), market(E, C, 2.1, 2.1), market(D, C, 200, 200), market(C, A, 1, 1), market(A, D, 1 / 195, 1 / 195)]
+    const expensive = { [D]: 1e9, [E]: 1e9, [C]: 1e9, [A]: 1e9 }
+    const withFees = rankFlips(findLoops(input(m, { [D]: 100 }, { fees: expensive })), DEFAULT_RANK_OPTIONS)
+    const without = rankFlips(findLoops(input(m, { [D]: 100 })), DEFAULT_RANK_OPTIONS)
+    expect(withFees.map((f) => f.key)).toEqual(without.map((f) => f.key))
+    expect(withFees.length).toBeGreaterThan(0)
   })
 })

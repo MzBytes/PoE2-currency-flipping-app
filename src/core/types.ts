@@ -63,7 +63,8 @@ export interface Step {
   get: number
   /** Target rate, `to` per `from`. Taking a higher rate is fine. */
   rate: number
-  gold: number
+  /** Gold for this order, from the fee of the currency received. Null until that fee is entered. */
+  gold: number | null
   source: SourceId
   /** Rough minutes for a waiting order to fill, for two-way flips. Loop steps fill straight away. */
   waitMinutes?: number
@@ -87,7 +88,8 @@ export interface Flip {
   profitPct: number
   /** Profit valued in the chosen base currency. */
   profitBase: number
-  gold: number
+  /** Gold for every order together, or null if any order's fee is unknown. */
+  gold: number | null
   /** What capped the size: the amount held or estimated market depth. */
   limitedBy: 'holdings' | 'liquidity'
   /** Oldest window end among the steps, unix ms. */
