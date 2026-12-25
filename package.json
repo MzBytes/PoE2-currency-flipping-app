@@ -51,14 +51,25 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.png"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
-      "shortcutName": "PoE2 Flip Finder"
+      "shortcutName": "PoE2 Flip Finder",
+      "artifactName": "PoE2-Flip-Finder-Setup-${version}.${ext}"
     },
-    "publish": null
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "MzBytes",
+        "repo": "PoE2-currency-flipping-app"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

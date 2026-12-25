@@ -162,6 +162,25 @@ select.pill {
   align-items: center;
 }
 
+.banner.update {
+  background: #1f1c14;
+  color: var(--text-strong);
+}
+
+.progress {
+  width: 160px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--pill);
+  overflow: hidden;
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
 .banner.warn {
   color: var(--warn);
 }
@@ -174,6 +193,7 @@ select.pill {
 .panel {
   padding: 14px;
   overflow: auto;
+  overflow-anchor: none;
   min-height: 0;
 }
 
@@ -604,6 +624,7 @@ select.pill {
   font-size: 12px;
   color: var(--muted);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   margin-bottom: 4px;

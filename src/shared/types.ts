@@ -38,6 +38,13 @@ export interface SourceStatus {
   nextCheckAt?: number
 }
 
+export interface UpdateStatus {
+  state: 'idle' | 'available' | 'dismissed' | 'downloading' | 'installing' | 'error'
+  version?: string
+  percent?: number
+  message?: string
+}
+
 export interface AppView {
   now: number
   leagues: string[]
@@ -59,6 +66,7 @@ export interface AppView {
   divineValue: Record<ItemId, number>
   baseValue: Record<ItemId, number>
   version: string
+  update: UpdateStatus
 }
 
 export interface HistoryPointView {
@@ -78,6 +86,8 @@ export interface Api {
   recordGoldFee(item: ItemId, amount: number, gold: number): Promise<void>
   clearGoldFees(): Promise<void>
   pairHistory(a: ItemId, b: ItemId): Promise<HistoryPointView[]>
+  installUpdate(): Promise<void>
+  dismissUpdate(): Promise<void>
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] }

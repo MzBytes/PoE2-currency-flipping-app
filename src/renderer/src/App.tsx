@@ -134,6 +134,53 @@ function FlipsPanel({ view, now, selected, onSelect }: { view: AppView; now: num
   )
 }
 
+function UpdateBanner({ view }: { view: AppView }) {
+  const u = view.update
+  if (u.state === 'available') {
+    return (
+      <div className="banner update">
+        <span>
+          Version {u.version} is available (you have {view.version}).
+        </span>
+        <button className="btn primary" onClick={() => void window.api.installUpdate()}>
+          Update now
+        </button>
+        <button className="btn" onClick={() => void window.api.dismissUpdate()}>
+          Later
+        </button>
+      </div>
+    )
+  }
+  if (u.state === 'downloading') {
+    return (
+      <div className="banner update">
+        <span>Downloading version {u.version}…</span>
+        <span className="progress">
+          <span style={{ width: `${u.percent ?? 0}%` }} />
+        </span>
+        <span className="num">{u.percent ?? 0}%</span>
+      </div>
+    )
+  }
+  if (u.state === 'installing') {
+    return <div className="banner update">Installing version {u.version}. The app will restart in a moment.</div>
+  }
+  if (u.state === 'error') {
+    return (
+      <div className="banner error">
+        Couldn't download the update: {u.message}
+        <button className="btn" onClick={() => void window.api.installUpdate()}>
+          Try again
+        </button>
+        <button className="btn" onClick={() => void window.api.dismissUpdate()}>
+          Later
+        </button>
+      </div>
+    )
+  }
+  return null
+}
+
 export function App() {
   const view = useView()
   const now = useNow(1000)
@@ -193,6 +240,7 @@ export function App() {
           </div>
         </div>
         <div className="banners">
+          <UpdateBanner view={view} />
           {view.endedLeague && (
             <div className="banner warn">
               {view.endedLeague} is no longer listed, so it has probably ended. Pick another league in the top bar.

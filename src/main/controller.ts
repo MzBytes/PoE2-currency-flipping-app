@@ -19,7 +19,7 @@ import {
   type Snapshot,
   type TradeStatic,
 } from '../core'
-import type { AppView, DeepPartial, ItemView, Settings, SourceStatus } from '../shared/types'
+import type { AppView, DeepPartial, ItemView, Settings, SourceStatus, UpdateStatus } from '../shared/types'
 import type { Store } from './db'
 import { Http, RateLimitedError } from './http'
 import { fetchLeagues, fetchTradeStatic, GggSource, NinjaSource, type UpdateContext } from './sources'
@@ -93,6 +93,7 @@ export class Controller {
   private listeners = new Set<(v: AppView) => void>()
   private backfilling = false
   private stopped = false
+  private update: UpdateStatus = { state: 'idle' }
 
   constructor(
     private store: Store,
@@ -133,6 +134,11 @@ export class Controller {
   onView(cb: (v: AppView) => void) {
     this.listeners.add(cb)
     return () => this.listeners.delete(cb)
+  }
+
+  setUpdate(status: UpdateStatus) {
+    this.update = status
+    this.broadcast()
   }
 
   private broadcast() {
@@ -402,6 +408,7 @@ export class Controller {
       divineValue: values(state?.divineValue),
       baseValue: values(state?.baseValue),
       version: this.version,
+      update: this.update,
     }
   }
 

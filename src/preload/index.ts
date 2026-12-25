@@ -16,6 +16,8 @@ const api: Api = {
   recordGoldFee: (item, amount, gold) => ipcRenderer.invoke('goldFee:add', item, amount, gold),
   clearGoldFees: () => ipcRenderer.invoke('goldFee:clear'),
   pairHistory: (a, b) => ipcRenderer.invoke('history:get', a, b),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  dismissUpdate: () => ipcRenderer.invoke('update:dismiss'),
 }
 
 contextBridge.exposeInMainWorld('api', api)

@@ -5,6 +5,7 @@ import type { DeepPartial, Settings } from '../shared/types'
 import { Controller } from './controller'
 import { Store } from './db'
 import { Http } from './http'
+import { Updater } from './updater'
 
 const APP_ID = 'io.github.mzbytes.poe2flipfinder'
 
@@ -16,6 +17,7 @@ let store: Store
 let controller: Controller
 let win: BrowserWindow | null = null
 let iconHttp: Http
+let updater: Updater
 
 /** Serves currency icons from SQLite, downloading each one from GGG's CDN the first time. */
 function registerIconProtocol() {
@@ -75,6 +77,8 @@ function registerIpc() {
     controller.recordGoldFee(String(item), Number(amount), Number(gold)),
   )
   ipcMain.handle('goldFee:clear', () => controller.clearGoldFees())
+  ipcMain.handle('update:install', () => updater.download())
+  ipcMain.handle('update:dismiss', () => updater.dismiss())
   ipcMain.handle('history:get', (_e, a: ItemId, b: ItemId) => controller.pairHistory(String(a), String(b)))
 }
 
@@ -100,7 +104,9 @@ if (!app.requestSingleInstanceLock()) {
     iconHttp = new Http(controller.userAgent, () => 100)
     registerIconProtocol()
     registerIpc()
+    updater = new Updater((status) => controller.setUpdate(status))
     createWindow()
+    updater.start()
     await controller.start()
   })
 
