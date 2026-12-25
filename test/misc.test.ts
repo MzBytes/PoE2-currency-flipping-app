@@ -7,9 +7,16 @@ import {
   parseRateLimits,
   quotesFromNinja,
   waitAfterResponse,
+  nameKey,
+  namesFromRepoe,
+  readableId,
+  type GggResponse,
+  type ItemNames,
   type NinjaDetails,
   type TradeStatic,
 } from '../src/core'
+import bundledNames from '../src/core/data/item-names.json'
+import hour from './fixtures/ggg-hour.json'
 import tradeStatic from './fixtures/trade-static.json'
 import chaosDetails from './fixtures/ninja-details-chaos.json'
 import { C, D, E } from './helpers'
@@ -38,8 +45,56 @@ describe('catalog', () => {
     expect(cat.get('Metadata/Items/Currency/CurrencyCorrupt')?.name).toBe('Vaal Orb')
   })
 
-  it('leaves unknown items out', () => {
-    expect(cat.has('Metadata/Items/Currency/Unknown')).toBe(false)
+  it('never drops an item, falling back to a name made from the id', () => {
+    expect(cat.get('Metadata/Items/Currency/Unknown')).toMatchObject({ name: 'Unknown', icon: '', category: 'Currency' })
+    expect(readableId('Metadata/Items/Gems/SupportGemUncut5')).toBe('Support Gem Uncut 5')
+  })
+})
+
+describe('catalog with item names', () => {
+  const names = bundledNames as ItemNames
+  const st = tradeStatic as TradeStatic
+
+  it('takes the name from the item list and the icon from the trade site', () => {
+    // The art for this one is named after a different item, so only the name links them.
+    const id = 'Metadata/Items/Currency/CurrencyUpgradeRandomly'
+    const cat = buildCatalog(st, [id], names)
+    expect(cat.get(id)).toMatchObject({ name: 'Orb of Chance', tradeId: 'chance' })
+    expect(cat.get(id)?.icon).toMatch(/^https:\/\/web\.poecdn\.com\//)
+  })
+
+  it('uses the exported art for items the trade site does not list', () => {
+    const id = 'Metadata/Items/Gems/SupportGemAilithLineage'
+    const cat = buildCatalog(st, [id], names)
+    expect(cat.get(id)).toMatchObject({ name: "Ailith's Chimes", tradeId: '', category: 'Gems' })
+    expect(cat.get(id)?.icon).toBe('https://repoe-fork.github.io/poe2/Art/2DItems/Gems/New/NewSupport/Lineage/Monastic.png')
+  })
+
+  it('still marks Greater and Perfect tiers', () => {
+    const cat = buildCatalog(st, [`${C}2`, `${C}3`], names)
+    expect(cat.get(`${C}2`)).toMatchObject({ name: 'Greater Chaos Orb', tier: 2 })
+    expect(cat.get(`${C}3`)).toMatchObject({ name: 'Perfect Chaos Orb', tier: 3 })
+  })
+
+  it('names every item traded in the sample hour', () => {
+    const ids = new Set<string>()
+    for (const m of (hour as unknown as GggResponse).markets) for (const p of m.market_pair!) ids.add(p)
+    const cat = buildCatalog(st, ids, names)
+    expect(cat.size).toBe(ids.size)
+    const unnamed = [...ids].filter((id) => !names[id] || cat.get(id)!.name === readableId(id))
+    expect(unnamed).toEqual([])
+  })
+
+  it('matches names regardless of accents and punctuation', () => {
+    expect(nameKey('Mórrigan’s Insight')).toBe(nameKey("Morrigan's Insight"))
+  })
+
+  it('reduces the RePoE export to names and art', () => {
+    const out = namesFromRepoe({
+      'Metadata/Items/Currency/CurrencyModValues': { name: 'Divine Orb', visual_identity: { dds_file: 'Art/2DItems/Currency/CurrencyModValues.dds' } },
+      'Metadata/Items/Nameless': {},
+    })
+    expect(out).toEqual({ 'Metadata/Items/Currency/CurrencyModValues': { name: 'Divine Orb', art: 'Art/2DItems/Currency/CurrencyModValues' } })
   })
 })
 

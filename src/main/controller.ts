@@ -14,6 +14,7 @@ import {
   rankFlips,
   valuate,
   type CatalogItem,
+  type ItemNames,
   type Flip,
   type ItemId,
   type Snapshot,
@@ -22,7 +23,8 @@ import {
 import type { AppView, DeepPartial, ItemView, Settings, SourceStatus, UpdateStatus } from '../shared/types'
 import type { Store } from './db'
 import { Http, RateLimitedError } from './http'
-import { fetchLeagues, fetchTradeStatic, GggSource, NinjaSource, type UpdateContext } from './sources'
+import bundledNames from '../core/data/item-names.json'
+import { fetchItemNames, fetchLeagues, fetchTradeStatic, GggSource, NinjaSource, type UpdateContext } from './sources'
 
 export const DEFAULT_SETTINGS: Settings = {
   league: null,
@@ -80,6 +82,8 @@ export class Controller {
   private leagues: string[] = []
   private leaguesFromTrade = false
   private tradeStatic: TradeStatic | null = null
+  private names: ItemNames = bundledNames as ItemNames
+  private namesVersion = 0
   private gggStatus: SourceStatus = { source: 'ggg', state: 'idle' }
   private ninjaStatus: SourceStatus = { source: 'ninja', state: 'idle' }
   private gggTimer?: NodeJS.Timeout
@@ -114,13 +118,14 @@ export class Controller {
 
   async start() {
     this.store.pruneBatches(Date.now() - this.settings.historyDays * DAY)
-    await Promise.all([this.loadLeagues(), this.loadStatic()])
+    await Promise.all([this.loadLeagues(), this.loadStatic(), this.loadNames()])
     this.broadcast()
     void this.runGgg()
     this.scheduleNinja()
     setInterval(() => {
       void this.loadLeagues().then(() => this.broadcast())
       void this.loadStatic()
+      void this.loadNames()
       this.store.pruneBatches(Date.now() - this.settings.historyDays * DAY)
     }, 6 * 3_600_000)
   }
@@ -178,6 +183,16 @@ export class Controller {
     const data = await this.cached('trade-static', DAY, () => fetchTradeStatic(this.http))
     if (data) {
       this.tradeStatic = data
+      this.marketState = null
+    }
+  }
+
+  private async loadNames() {
+    const remote = await this.cached('item-names', DAY, () => fetchItemNames(this.http))
+    if (remote) {
+      // The bundled list covers items the download might not have yet, and the other way round.
+      this.names = { ...(bundledNames as ItemNames), ...remote }
+      this.namesVersion++
       this.marketState = null
     }
   }
@@ -324,18 +339,18 @@ export class Controller {
     const ggg = this.store.latestSnapshot('ggg', league)
     let ninja = this.settings.ninjaEnabled ? this.store.latestSnapshot('ninja', league) : undefined
     if (ninja && Date.now() - ninja.windowEnd > NINJA_MAX_AGE) ninja = undefined
-    const key = [league, ggg?.windowEnd, ggg?.fetchedAt, ninja?.fetchedAt, this.settings.baseCurrency, !!this.tradeStatic].join('|')
+    const key = [league, ggg?.windowEnd, ggg?.fetchedAt, ninja?.fetchedAt, this.settings.baseCurrency, !!this.tradeStatic, this.namesVersion].join('|')
     if (this.marketState?.key === key) return this.marketState
     const snaps = [ggg, ninja].filter((s): s is Snapshot => !!s)
     const market = new Market(snaps)
-    const catalog = this.tradeStatic ? buildCatalog(this.tradeStatic, market.items()) : new Map<ItemId, CatalogItem>()
+    const catalog = buildCatalog(this.tradeStatic, market.items(), this.names)
     const divineValue = valuate(market, DIVINE)
     const baseValue = this.settings.baseCurrency === DIVINE ? divineValue : valuate(market, this.settings.baseCurrency)
     const traded = new Map<ItemId, number>()
     for (const e of market.edges.values()) traded.set(e.from, (traded.get(e.from) ?? 0) + e.volumeFrom * (divineValue.get(e.from) ?? 0))
     const items = [...catalog.values()]
       .sort((a, b) => (traded.get(b.id) ?? 0) - (traded.get(a.id) ?? 0))
-      .map((c) => ({ id: c.id, name: c.name, icon: iconUrl(c.icon), tier: c.tier, category: c.category }))
+      .map((c) => ({ id: c.id, name: c.name, icon: c.icon ? iconUrl(c.icon) : '', tier: c.tier, category: c.category }))
     this.marketState = { key, market, catalog, divineValue, baseValue, items, ggg }
     return this.marketState
   }

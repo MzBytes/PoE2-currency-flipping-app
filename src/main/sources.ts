@@ -9,6 +9,8 @@ import {
   type Snapshot,
   type SourceId,
   type TradeStatic,
+  namesFromRepoe,
+  type ItemNames,
 } from '../core'
 import { RateLimitedError, type Http } from './http'
 import type { Store } from './db'
@@ -146,4 +148,11 @@ export async function fetchLeagues(http: Http): Promise<string[]> {
 
 export async function fetchTradeStatic(http: Http): Promise<TradeStatic> {
   return http.json<TradeStatic>(`${TRADE_API}/static`)
+}
+
+const REPOE_BASE_ITEMS = 'https://repoe-fork.github.io/poe2/base_items.min.json'
+
+/** Names and art for every PoE2 base item, from RePoE's export of the game data. */
+export async function fetchItemNames(http: Http): Promise<ItemNames> {
+  return namesFromRepoe(await http.json(REPOE_BASE_ITEMS))
 }

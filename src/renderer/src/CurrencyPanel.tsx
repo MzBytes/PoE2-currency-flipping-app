@@ -52,8 +52,11 @@ export function CurrencyPanel({ holdings, gold, items, disabled }: Props) {
   const held = Object.keys(holdings).sort((a, b) => (byId.get(a)?.name ?? a).localeCompare(byId.get(b)?.name ?? b))
   const choices = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return items.filter((i) => !(i.id in holdings) && (!q || i.name.toLowerCase().includes(q))).slice(0, 80)
+    return items.filter(
+      (i) => !(i.id in holdings) && (!q || i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q)),
+    )
   }, [items, holdings, query])
+  const shown = choices.slice(0, 150)
 
   const add = (id: ItemId) => {
     void window.api.setHolding(id, 0)
@@ -92,18 +95,29 @@ export function CurrencyPanel({ holdings, gold, items, disabled }: Props) {
       )}
       {picking && (
         <div className="picker">
-          <input autoFocus placeholder="Search currency" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input
+            autoFocus
+            placeholder={`Search ${items.length} items`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
           <ul>
-            {choices.map((i) => (
+            {shown.map((i) => (
               <li key={i.id}>
                 <button onClick={() => add(i.id)}>
                   <ItemIcon id={i.id} small />
-                  {i.name}
+                  <span className="name">{i.name}</span>
+                  <span className="cat">{i.category}</span>
                 </button>
               </li>
             ))}
             {choices.length === 0 && <li className="hint">Nothing matches.</li>}
           </ul>
+          {choices.length > shown.length && (
+            <p className="hint">
+              Showing the {shown.length} busiest of {choices.length}. Type to narrow it down.
+            </p>
+          )}
         </div>
       )}
     </div>

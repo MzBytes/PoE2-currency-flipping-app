@@ -6,19 +6,27 @@ export interface TradeStatic {
   result: { id: string; label?: string | null; entries: { id: string; text: string; image?: string }[] }[]
 }
 
+/** Item names keyed by exchange id, with the art path (no extension) when known. */
+export type ItemNames = Record<ItemId, { name: string; art?: string }>
+
 export interface CatalogItem {
   id: ItemId
+  /** Trade site slug, empty when the trade site doesn't list the item. */
   tradeId: string
   name: string
+  /** Icon url, empty when none is known. */
   icon: string
   /** 1 = base, 2 = Greater, 3 = Perfect. The game draws II / III over the shared icon. */
   tier: number
   category: string
 }
 
+/** Where art for items missing from the trade site is loaded from. */
+export const COMMUNITY_ART_HOST = 'https://repoe-fork.github.io/poe2/'
+
 /**
- * Exchange ids whose art file name doesn't match the item's id. Each one was
- * checked against prices on poe.ninja before being added here.
+ * Used only when an id has no known name: exchange ids whose art file name
+ * differs from the id. Each one was checked against the item export.
  */
 export const MANUAL_MATCHES: Record<string, string> = {
   CurrencyCorrupt: 'vaal',
@@ -28,6 +36,17 @@ export const MANUAL_MATCHES: Record<string, string> = {
   CurrencyAddSkillGemSocket3: 'lesser-jewellers-orb',
   CurrencyAddSkillGemSocket4: 'greater-jewellers-orb',
   CurrencyAddSkillGemSocket5: 'perfect-jewellers-orb',
+}
+
+const FOLDER_CATEGORY: Record<string, string> = {
+  Currency: 'Currency',
+  Gems: 'Gems',
+  Gem: 'Gems',
+  SoulCores: 'Soul Cores',
+  MapFragments: 'Fragments',
+  Pinnacle: 'Fragments',
+  Expedition: 'Expedition',
+  Ultimatum: 'Ultimatum',
 }
 
 /** Reads the art path out of a `/gen/image/<base64 json>/...` url. */
@@ -57,58 +76,110 @@ function iconUrl(image: string): string {
   return image.startsWith('http') ? image : ICON_HOST + image
 }
 
+/** Lower-case, accents and punctuation removed, so "Mórrigan's" matches "Morrigans". */
+export function nameKey(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]/g, '')
+}
+
+/** "SupportGemUncut5" -> "Support Gem Uncut 5", for ids nothing else can name. */
+export function readableId(id: ItemId): string {
+  const last = id.split('/').pop() ?? id
+  return last
+    .replace(/([a-z])([A-Z0-9])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/(\d)([A-Za-z])/g, '$1 $2')
+}
+
+function categoryOf(id: ItemId): string {
+  const folder = id.split('/')[2] ?? ''
+  return FOLDER_CATEGORY[folder] ?? 'Other'
+}
+
 /**
- * Builds a lookup from exchange item ids to names and icons.
+ * Gives every exchange id a name, icon and category.
  *
- * The exchange API only gives internal ids, while the trade data gives names,
- * slugs and icons. They are joined on the icon's art file name, which matches
- * the last part of the id for most items. Greater and Perfect tiers share
- * their base item's art and use a 2 or 3 suffix on the id.
+ * The exchange API only has internal ids. Names come from `names` (RePoE's
+ * item export, keyed by the same ids). Icons and trade slugs come from the
+ * trade site's static data, matched on the name. Items the trade site doesn't
+ * list use the export's art. Ids missing from `names` fall back to matching
+ * the trade site's art file names, and if that fails too, to a name made from
+ * the id, so no traded item is ever left out.
  */
-export function buildCatalog(data: TradeStatic, exchangeIds: Iterable<ItemId>): Map<ItemId, CatalogItem> {
+export function buildCatalog(
+  data: TradeStatic | null,
+  exchangeIds: Iterable<ItemId>,
+  names: ItemNames = {},
+): Map<ItemId, CatalogItem> {
   type Entry = { id: string; text: string; image: string; category: string; art: string }
   const byArt = new Map<string, Entry[]>()
   const byTradeId = new Map<string, Entry>()
-  for (const group of data.result) {
+  const byName = new Map<string, Entry>()
+  for (const group of data?.result ?? []) {
     for (const e of group.entries) {
-      if (!e.image) continue
+      if (!e.image || !e.text || e.id === 'sep') continue
       const key = (artPath(e.image) ?? '').split('/').pop() ?? ''
-      const entry = { id: e.id, text: e.text, image: e.image, category: group.id, art: key }
+      const entry = { id: e.id, text: e.text, image: e.image, category: group.label || group.id, art: key }
       byTradeId.set(e.id, entry)
+      if (!byName.has(nameKey(e.text))) byName.set(nameKey(e.text), entry)
       if (!key) continue
       const list = byArt.get(key) ?? []
       list.push(entry)
       byArt.set(key, list)
     }
   }
+  const tierOf = (e: Entry) => ((byArt.get(e.art)?.length ?? 0) > 1 ? tierFromText(e.text) : 1)
+
+  const byArtName = (id: ItemId): Entry | undefined => {
+    const last = id.split('/').pop() ?? id
+    const manual = MANUAL_MATCHES[last]
+    if (manual && byTradeId.has(manual)) return byTradeId.get(manual)
+    const exact = byArt.get(last)
+    if (exact?.length === 1) return exact[0]
+    if (exact && exact.length > 1) return exact.find((e) => tierFromText(e.text) === 1)
+    const m = last.match(/^(.*\D)([23])$/)
+    const shared = m ? byArt.get(m[1]) : undefined
+    return m && shared ? shared.find((e) => tierFromText(e.text) === Number(m[2])) : undefined
+  }
 
   const out = new Map<ItemId, CatalogItem>()
   for (const id of exchangeIds) {
     if (out.has(id)) continue
-    const last = id.split('/').pop() ?? id
-    let pick: Entry | undefined
-    const manual = MANUAL_MATCHES[last]
-    if (manual) pick = byTradeId.get(manual)
-    if (!pick) {
-      const exact = byArt.get(last)
-      if (exact?.length === 1) pick = exact[0]
-      else if (exact && exact.length > 1) pick = exact.find((e) => tierFromText(e.text) === 1)
+    const known = names[id]
+    const entry = known ? byName.get(nameKey(known.name)) : byArtName(id)
+    if (entry) {
+      out.set(id, {
+        id,
+        tradeId: entry.id,
+        name: known?.name ?? entry.text,
+        icon: iconUrl(entry.image),
+        tier: tierOf(entry),
+        category: entry.category,
+      })
+    } else {
+      const name = known?.name ?? readableId(id)
+      out.set(id, {
+        id,
+        tradeId: '',
+        name,
+        icon: known?.art ? `${COMMUNITY_ART_HOST}${known.art}.png` : '',
+        tier: 1,
+        category: categoryOf(id),
+      })
     }
-    if (!pick) {
-      const m = last.match(/^(.*\D)([23])$/)
-      const shared = m ? byArt.get(m[1]) : undefined
-      if (m && shared) pick = shared.find((e) => tierFromText(e.text) === Number(m[2]))
-    }
-    if (!pick) continue
-    out.set(id, {
-      id,
-      tradeId: pick.id,
-      name: pick.text,
-      icon: iconUrl(pick.image),
-      // Only tiers that share one picture get a numeral drawn over it.
-      tier: (byArt.get(pick.art)?.length ?? 0) > 1 ? tierFromText(pick.text) : 1,
-      category: pick.category,
-    })
+  }
+  return out
+}
+
+/** Reduces RePoE's base_items export to names and art paths. */
+export function namesFromRepoe(base: Record<string, { name?: string; visual_identity?: { dds_file?: string } }>): ItemNames {
+  const out: ItemNames = {}
+  for (const [id, b] of Object.entries(base)) {
+    if (!b?.name) continue
+    out[id] = { name: b.name, art: b.visual_identity?.dds_file?.replace(/\.dds$/, '') }
   }
   return out
 }

@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, Notification, protocol, shell } from 'electron'
 import { join } from 'node:path'
-import { ICON_HOST, type ItemId } from '../core'
+import { COMMUNITY_ART_HOST, ICON_HOST, type ItemId } from '../core'
 import type { DeepPartial, Settings } from '../shared/types'
 import { Controller } from './controller'
 import { Store } from './db'
@@ -19,11 +19,12 @@ let win: BrowserWindow | null = null
 let iconHttp: Http
 let updater: Updater
 
-/** Serves currency icons from SQLite, downloading each one from GGG's CDN the first time. */
+/** Serves currency icons from SQLite, downloading each one the first time it's needed. */
 function registerIconProtocol() {
   protocol.handle('icon', async (req) => {
     const url = decodeURIComponent(new URL(req.url).pathname.slice(1))
-    if (!url.startsWith(ICON_HOST + '/')) return new Response(null, { status: 404 })
+    const allowed = url.startsWith(ICON_HOST + '/') || url.startsWith(COMMUNITY_ART_HOST + 'Art/')
+    if (!allowed) return new Response(null, { status: 404 })
     const hit = store.icon(url)
     if (hit) return new Response(Buffer.from(hit.data), { headers: { 'Content-Type': hit.contentType } })
     try {

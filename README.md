@@ -93,7 +93,8 @@ User-Agent: OAuth poe2-flip-finder/<version> (contact: <what you entered>)
 Other public data the app reads:
 
 - League list: `https://www.pathofexile.com/api/trade2/data/leagues` (only `realm: poe2`), refreshed once a day.
-- Item names and icons: `https://www.pathofexile.com/api/trade2/data/static`, refreshed once a day. Icons come from `web.poecdn.com`.
+- Icons and trade names: `https://www.pathofexile.com/api/trade2/data/static`, refreshed once a day. Icons come from `web.poecdn.com`.
+- Item names for every exchange id: `https://repoe-fork.github.io/poe2/base_items.min.json`, refreshed once a day.
 - poe.ninja (only if you turn it on): `https://poe.ninja/poe2/api/economy/exchange/current/...`
 
 ## When it fetches
@@ -167,11 +168,15 @@ You can also sort by profit %, lowest gold or fewest trades.
 
 ## Names and icons
 
-The exchange data identifies items by internal ids such as `Metadata/Items/Currency/CurrencyModValues` (Divine Orb). The trade site's static data has names and icons but uses its own short ids, so the app joins them on the icon's art file name, which usually matches the end of the internal id.
+Every item traded on the exchange shows up in the app: currency, omens, essences, runes, soul cores, catalysts, fragments, uncut and lineage gems and the rest. That's around 700 items per league.
 
-Greater and Perfect tiers share their base item's icon and end in `2` or `3`, so `CurrencyRerollRare2` is a Greater Chaos Orb. Like the game, the app draws II or III over the shared icon.
+The exchange data only identifies items by internal ids such as `Metadata/Items/Currency/CurrencyModValues` (Divine Orb), so the app builds names and icons from three sources:
 
-A few items have art named differently from their id. Those are in a small table in `src/core/catalog.ts`, each checked against poe.ninja prices. Items the app can't name are left out of flips, since you couldn't find them in-game anyway.
+1. **Names** come from [RePoE](https://repoe-fork.github.io/poe2/)'s PoE2 item export, which uses the same ids. The app downloads it once a day, and a snapshot of every currently traded item ships with the app in case the download fails. To refresh the snapshot, run `node scripts/update-item-names.mjs`.
+2. **Icons** come from the trade site's static data, matched on the item name.
+3. Items the trade site doesn't list, such as lineage support gems, use RePoE's copy of the item art instead.
+
+Greater and Perfect tiers share their base item's icon, so like the game, the app draws II or III over it. If a brand-new item somehow isn't in either list yet, it still appears, under a name built from its id, until the next daily refresh.
 
 ## poe.ninja
 
@@ -183,7 +188,6 @@ poe.ninja prices each currency against Divine and Exalted only, with one rate pe
 - Low and high come from actual trades, which can include one-off panic sells. The settings above filter most of these, but not all.
 - Liquidity is estimated from last hour's volume and stock. Your order can still sit unfilled.
 - Gold estimates are only as good as the numbers you give them. Record a few real fees.
-- Only items with a known name show up in flips.
 
 ## Data storage
 
