@@ -37,6 +37,10 @@ export interface FinderOptions {
   twoWayMinVolumeDivine: number
   /** Smallest profit worth listing, as a fraction (0.03 = 3%). Routes that can't reach it are pruned early. */
   minGain: number
+  /** Hours a loop's markets must have traded in; each step is priced at its worst rate across them. */
+  loopHours: number
+  /** Widest best/worst rate ratio a loop step may have across those hours. */
+  loopMaxSpread: number
 }
 
 export const DEFAULT_FINDER_OPTIONS: FinderOptions = {
@@ -52,6 +56,8 @@ export const DEFAULT_FINDER_OPTIONS: FinderOptions = {
   twoWayMaxWaitMinutes: 15,
   twoWayMinVolumeDivine: 100,
   minGain: 0,
+  loopHours: 2,
+  loopMaxSpread: 1.6,
 }
 
 export interface FinderInput {
@@ -63,6 +69,8 @@ export interface FinderInput {
   baseValue: Map<ItemId, number>
   /** Gold fee per unit of each currency received. Missing currencies show as unknown. */
   fees: GoldFees
+  /** Market used for loops when it should differ from `market`, such as several hours combined. */
+  loopMarket?: Market
   /** Only these items may appear in a route, usually the ones with a known name. */
   allowed?: Set<ItemId>
   options?: Partial<FinderOptions>
@@ -100,10 +108,18 @@ export function legCapacity(edge: Edge, rate: number, opts: FinderOptions): numb
   return cap
 }
 
-interface Run {
+export interface Run {
   start: number
   amounts: { give: number; get: number }[]
   end: number
+}
+
+/**
+ * Follows a route at the given rates (`to` per `from`, one per step) from
+ * `start` units, in whole numbers. Null if any order would get nothing.
+ */
+export function simulateRoute(rates: number[], start: number): Run | null {
+  return simulate(rates.map((rate) => ({ edge: undefined as unknown as Edge, rate })), start)
 }
 
 /** Follows a route from `start` units in whole numbers. Null if any order would get nothing. */
@@ -360,7 +376,7 @@ const MAX_LOOP_CANDIDATES = 3000
  */
 export function findLoops(input: FinderInput, stats?: SearchStats): Flip[] {
   const opts = resolveOptions(input)
-  const { market } = input
+  const market = input.loopMarket ?? input.market
   const maxLen = Math.max(3, Math.floor(opts.maxLoopLength))
 
   const ids: ItemId[] = []
@@ -373,7 +389,7 @@ export function findLoops(input: FinderInput, stats?: SearchStats): Flip[] {
   }
 
   const trusted = (e: Edge) => {
-    if (e.high / e.low > opts.maxSpread) return false
+    if (e.high / e.low > opts.loopMaxSpread) return false
     const implied = input.divineValue.get(e.from)! / input.divineValue.get(e.to)!
     const gap = loopStepRate(e, opts) / implied
     return gap <= opts.maxLoopDeviation && gap >= 1 / opts.maxLoopDeviation

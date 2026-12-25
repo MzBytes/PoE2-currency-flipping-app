@@ -123,10 +123,16 @@ For each pair it uses:
 
 The app looks for loops: trade A for B, B for C, and so on, until you're back to A with more than you started with. That happens when markets disagree. For example, Chaos may buy a Perfect Iron Rune cheaper than the Exalted Orbs that rune sells for imply.
 
-- Every step is priced at the **worst rate traded last hour** by default. An order placed now at that rate or better should fill straight away. Settings can switch this to last hour's average rate, which finds more loops but fills more slowly.
+- Every step is priced at its **worst rate across the last 2 hours** by default, and its market must have traded in both. Settings can change the number of hours (1 to 4) or switch to the average rate. Testing on stored data showed why: of the loops found from a single hour, only about 4 in 10 still made money an hour later; requiring them to hold up over 2 to 3 hours raised that to roughly 5 to 7 in 10, with fewer and smaller loops.
 - **Up to N trades** in the filter bar is an upper limit: "up to 5" lists two-way flips and loops of 3, 4 and 5 trades. Allowing more trades usually finds more loops, at the cost of more orders.
-- A step is skipped if its market traded less than 20 Divine worth last hour, if its rate moved more than 30% within the hour, or if its rate is more than 15% away from what the rest of the market implies. Those are almost always one odd trade, not a real chance.
+- A step is skipped if its market traded less than 20 Divine worth in any of those hours, if its rate moved more than 60% across them, or if its rate is more than 15% away from what the rest of the market implies. Those are almost always one odd trade, not a real chance.
 - Every currency you hold is tried as a starting point, and each one gets its own version of a loop, sized to that stack. Hold Chaos and Exalted and you'll see a loop's Chaos version and its Exalted version.
+
+### Check the rates before you trade
+
+The data is at least an hour old by the time you see it, and thin markets move. So before placing the first order of a loop, open **Check rates in-game** in the steps panel and type the rate at the top of **Available Trades** for each step, the way the exchange shows it (give : get, for example `10 : 1`). The app reruns the loop from the same start at those rates, updates every amount, and tells you whether it still makes money. If it doesn't, skip it before you've spent anything.
+
+Loop orders should fill straight away. If one sits there, the rate has moved: cancel it rather than wait.
 
 ### How the search works
 
@@ -204,7 +210,7 @@ poe.ninja prices each currency against Divine and Exalted only, with one rate pe
 
 ## Limits
 
-- The data is hourly and always at least a little old. Prices move, so treat every flip as a lead, not a promise.
+- The data is hourly and always at least an hour old. Many loops are gone by the time you look, even with the multi-hour check, so treat every loop as a lead and check its rates in-game first.
 - Low and high come from actual trades, which can include one-off panic sells. The settings above filter most of these, but not all.
 - Liquidity is estimated from last hour's volume and stock. Your order can still sit unfilled.
 

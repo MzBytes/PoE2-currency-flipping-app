@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { feePerUnit, formatAge, formatAmount, formatGold, formatPct, formatRatio, formatWait, type Flip, type ItemId, type Step } from '../../core'
+import { feePerUnit, formatAge, formatAmount, formatGold, formatPct, formatRatio, formatWait, parseRatio, simulateRoute, type Flip, type ItemId, type Step } from '../../core'
 import type { HistoryPointView } from '../../shared/types'
 import { GoldIcon, ItemIcon, readLocal, useItemName, writeLocal } from './ui'
 
@@ -143,14 +143,18 @@ function HistoryChart({ a, b }: { a: ItemId; b: ItemId }) {
   )
 }
 
-export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: number; loopRate: 'instant' | 'average' }) {
+export function StepsPanel({ flip, now, loopRate, loopHours }: { flip: Flip | null; now: number; loopRate: 'instant' | 'average'; loopHours: number }) {
   const name = useItemName()
   const storeKey = flip ? `steps:${flip.key}:${flip.dataTime}` : ''
   const [done, setDone] = useState<number[]>([])
   const [feeStep, setFeeStep] = useState<number | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [entered, setEntered] = useState<string[]>([])
   useEffect(() => {
     setDone(flip ? readLocal<number[]>(storeKey, []) : [])
     setFeeStep(null)
+    setChecking(false)
+    setEntered(flip ? flip.steps.map((s) => formatRatio(s.rate)) : [])
   }, [storeKey])
 
   if (!flip) {
@@ -168,6 +172,10 @@ export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: nu
     writeLocal(storeKey, next)
   }
   const missing = [...new Set(flip.steps.filter((s) => s.gold === null).map((s) => s.to))]
+  const isLoop = flip.kind === 'loop'
+  const typedRates = entered.map(parseRatio)
+  const allTyped = typedRates.every((r): r is number => r !== null)
+  const recheck = checking && allTyped ? simulateRoute(typedRates as number[], flip.startAmount) : null
   const pairs = flip.steps
     .map((s) => [s.from, s.to] as const)
     .filter((p, i, all) => all.findIndex((q) => (q[0] === p[0] && q[1] === p[1]) || (q[0] === p[1] && q[1] === p[0])) === i)
@@ -182,10 +190,21 @@ export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: nu
         {flip.kind === 'two-way'
           ? 'place each order and wait for it to fill; the times are estimates from last hour’s volume'
           : loopRate === 'instant'
-            ? 'each rate is the worst one traded last hour, so it should fill straight away'
+            ? `each rate is the worst one traded ${loopHours > 1 ? `in the last ${loopHours} hours` : 'last hour'}, so it should fill straight away`
             : 'each rate is last hour’s average, so fills may take a while'}
         {flip.limitedBy === 'liquidity' && ' · sized to what the market traded'}
       </p>
+      {isLoop && (
+        <div className="check-intro">
+          <p>
+            Before placing anything, check every step at the top of <b>Available Trades</b>. Loop orders should fill straight away;
+            if one doesn't, the rate has moved, so cancel it rather than wait.
+          </p>
+          <button className={checking ? 'btn' : 'btn primary'} onClick={() => setChecking((c) => !c)}>
+            {checking ? 'Done checking' : 'Check rates in-game'}
+          </button>
+        </div>
+      )}
       {flip.steps.map((s, i) => (
         <div className={done.includes(i) ? 'step done' : 'step'} key={i}>
           <button className="box" aria-label={`Step ${i + 1} done`} aria-pressed={done.includes(i)} onClick={() => toggle(i)}>
@@ -210,9 +229,45 @@ export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: nu
               )}
             </div>
             {feeStep === i && <FeeForm step={s} onDone={() => setFeeStep(null)} />}
+            {checking && (
+              <div className="check-row">
+                <label>
+                  Rate at the top of Available Trades
+                  <input
+                    value={entered[i] ?? ''}
+                    className={typedRates[i] === null ? 'bad' : typedRates[i] !== s.rate && entered[i] !== formatRatio(s.rate) ? 'changed' : ''}
+                    onChange={(e) => setEntered((prev) => prev.map((x, k) => (k === i ? e.target.value : x)))}
+                    aria-label={`Rate for step ${i + 1}, give : get`}
+                  />
+                </label>
+                {recheck && (
+                  <span className="hint">
+                    sell {formatAmount(recheck.amounts[i].give)} → get {formatAmount(recheck.amounts[i].get)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
       ))}
+      {checking && (
+        <div className={`verdict ${!allTyped ? '' : recheck && recheck.end > recheck.start ? 'good' : 'bad'}`}>
+          {!allTyped && 'Type each rate the way the exchange shows it, give : get, for example 10 : 1 or 1 : 2.1.'}
+          {allTyped && !recheck && 'At these rates one of the orders gets nothing. Skip this loop.'}
+          {recheck && recheck.end > recheck.start && (
+            <>
+              Still worth it at these rates: {formatAmount(recheck.start)} → {formatAmount(recheck.end)} <ItemIcon id={flip.start} small /> (+
+              {formatPct((recheck.end - recheck.start) / recheck.start)}). Use the amounts above.
+            </>
+          )}
+          {recheck && recheck.end <= recheck.start && (
+            <>
+              Not worth it at these rates: {formatAmount(recheck.start)} → {formatAmount(recheck.end)} <ItemIcon id={flip.start} small /> (
+              {formatPct((recheck.end - recheck.start) / recheck.start)}). Skip this loop.
+            </>
+          )}
+        </div>
+      )}
       <div className="summary">
         <span>
           +{formatAmount(flip.profit)} <ItemIcon id={flip.start} small /> profit ({formatPct(flip.profitPct)})

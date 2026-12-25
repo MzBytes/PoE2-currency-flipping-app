@@ -1,5 +1,6 @@
 import {
   buildCatalog,
+  combineHours,
   DEFAULT_FINDER_OPTIONS,
   DEFAULT_RANK_OPTIONS,
   DIVINE,
@@ -72,6 +73,8 @@ interface MarketState {
   baseValue: Map<ItemId, number>
   items: ItemView[]
   ggg?: Snapshot
+  /** Several hours combined, so loop steps are priced at their worst rate across them. */
+  loopMarket: Market
 }
 
 export class Controller {
@@ -357,7 +360,8 @@ export class Controller {
     const ggg = this.store.latestSnapshot('ggg', league)
     let ninja = this.settings.ninjaEnabled ? this.store.latestSnapshot('ninja', league) : undefined
     if (ninja && Date.now() - ninja.windowEnd > NINJA_MAX_AGE) ninja = undefined
-    const key = [league, ggg?.windowEnd, ggg?.fetchedAt, ninja?.fetchedAt, this.settings.baseCurrency, !!this.tradeStatic, this.namesVersion].join('|')
+    const loopHours = Math.max(1, Math.round(this.settings.finder.loopHours))
+    const key = [league, ggg?.windowEnd, ggg?.fetchedAt, ninja?.fetchedAt, this.settings.baseCurrency, !!this.tradeStatic, this.namesVersion, loopHours].join('|')
     if (this.marketState?.key === key) return this.marketState
     const snaps = [ggg, ninja].filter((s): s is Snapshot => !!s)
     const market = new Market(snaps)
@@ -369,7 +373,9 @@ export class Controller {
     const items = [...catalog.values()]
       .sort((a, b) => (traded.get(b.id) ?? 0) - (traded.get(a.id) ?? 0))
       .map((c) => ({ id: c.id, name: c.name, icon: c.icon ? iconUrl(c.icon) : '', tier: c.tier, category: c.category }))
-    this.marketState = { key, market, catalog, divineValue, baseValue, items, ggg }
+    const combined = loopHours > 1 ? combineHours(this.store.recentSnapshots('ggg', league, loopHours)) : ggg
+    const loopMarket = new Market([combined, ninja].filter((s): s is Snapshot => !!s))
+    this.marketState = { key, market, catalog, divineValue, baseValue, items, ggg, loopMarket }
     return this.marketState
   }
 
@@ -378,6 +384,7 @@ export class Controller {
     if (!state || state.market.edges.size === 0) return { flips: [], state }
     const found = findFlips({
       market: state.market,
+      loopMarket: state.loopMarket,
       holdings: this.store.holdings(league),
       divineValue: state.divineValue,
       baseValue: state.baseValue,

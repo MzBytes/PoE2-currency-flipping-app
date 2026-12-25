@@ -271,7 +271,7 @@ export function App() {
         </div>
         <CurrencyPanel holdings={view.holdings} items={view.items} disabled={!view.league} />
         <FlipsPanel view={view} now={now} selected={selected} onSelect={setSelected} />
-        <StepsPanel flip={flip} now={now} loopRate={view.settings.finder.loopRate} />
+        <StepsPanel flip={flip} now={now} loopRate={view.settings.finder.loopRate} loopHours={view.settings.finder.loopHours} />
         <div className="footer">
           <span>Hourly data from GGG's Currency Exchange API{view.settings.ninjaEnabled ? ' and poe.ninja' : ''}. Always confirm the rate in-game.</span>
           <span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>

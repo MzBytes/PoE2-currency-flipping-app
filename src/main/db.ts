@@ -121,13 +121,23 @@ export class Store {
     }
   }
 
-  latestSnapshot(source: SourceId, league: string): Snapshot | undefined {
+  /** Up to `n` most recent snapshots, newest first. */
+  recentSnapshots(source: SourceId, league: string, n: number): Snapshot[] {
+    const rows = this.db
+      .prepare('SELECT window_start FROM batches WHERE source = ? AND league = ? ORDER BY window_start DESC LIMIT ?')
+      .all(source, league, n) as { window_start: number }[]
+    return rows.map((r) => this.snapshotAt(source, league, r.window_start)!).filter(Boolean)
+  }
+
+  private snapshotAt(source: SourceId, league: string, windowStart: number): Snapshot | undefined {
     const b = this.db
-      .prepare(
-        'SELECT id, window_start, window_end, fetched_at FROM batches WHERE source = ? AND league = ? ORDER BY window_start DESC LIMIT 1',
-      )
-      .get(source, league) as { id: number; window_start: number; window_end: number; fetched_at: number } | undefined
+      .prepare('SELECT id, window_start, window_end, fetched_at FROM batches WHERE source = ? AND league = ? AND window_start = ?')
+      .get(source, league, windowStart) as { id: number; window_start: number; window_end: number; fetched_at: number } | undefined
     if (!b) return undefined
+    return this.readSnapshot(source, league, b)
+  }
+
+  private readSnapshot(source: SourceId, league: string, b: { id: number; window_start: number; window_end: number; fetched_at: number }): Snapshot {
     const rows = this.db
       .prepare('SELECT a, b, low, high, volume_a, volume_b, stock_a, stock_b FROM quotes WHERE batch_id = ?')
       .all(b.id) as Record<string, number | string>[]
@@ -143,6 +153,15 @@ export class Store {
       source,
     }))
     return { source, league, windowStart: b.window_start, windowEnd: b.window_end, fetchedAt: b.fetched_at, quotes }
+  }
+
+  latestSnapshot(source: SourceId, league: string): Snapshot | undefined {
+    const b = this.db
+      .prepare(
+        'SELECT id, window_start, window_end, fetched_at FROM batches WHERE source = ? AND league = ? ORDER BY window_start DESC LIMIT 1',
+      )
+      .get(source, league) as { id: number; window_start: number; window_end: number; fetched_at: number } | undefined
+    return b ? this.readSnapshot(source, league, b) : undefined
   }
 
   /** Leagues that have stored GGG data, newest first. */

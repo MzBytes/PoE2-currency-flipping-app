@@ -170,3 +170,36 @@ export function valuate(market: Market, base: ItemId): Map<ItemId, number> {
   }
   return value
 }
+
+/**
+ * Merges several hours of one source into a cautious snapshot for loops. A
+ * pair is kept only if it traded in every hour; its worst rate is the worst
+ * of all of them, its best rate the best, and its volumes and stock the
+ * smallest seen, so a step has to have been busy each hour. Most loops that
+ * show up in a single hour are gone an hour later; ones that hold up at
+ * several hours' worst rates last much more often.
+ *
+ * `hours` is newest first. The result keeps the newest hour's window.
+ */
+export function combineHours(hours: Snapshot[]): Snapshot | undefined {
+  const [newest, ...older] = hours
+  if (!newest) return undefined
+  if (older.length === 0) return newest
+  const lookup = older.map((s) => new Map(s.quotes.map((q) => [`${q.a}|${q.b}`, q])))
+  const quotes: Quote[] = []
+  for (const q of newest.quotes) {
+    const past = lookup.map((m) => m.get(`${q.a}|${q.b}`))
+    if (past.some((p) => !p)) continue
+    const all = [q, ...(past as Quote[])]
+    quotes.push({
+      ...q,
+      low: Math.min(...all.map((x) => x.low)),
+      high: Math.max(...all.map((x) => x.high)),
+      volumeA: Math.min(...all.map((x) => x.volumeA)),
+      volumeB: Math.min(...all.map((x) => x.volumeB)),
+      stockA: Math.min(...all.map((x) => x.stockA)),
+      stockB: Math.min(...all.map((x) => x.stockB)),
+    })
+  }
+  return { ...newest, quotes }
+}

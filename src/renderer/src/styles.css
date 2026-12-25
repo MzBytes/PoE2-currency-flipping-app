@@ -768,3 +768,65 @@ select.pill {
   gap: 8px;
   margin-top: 16px;
 }
+
+/* checking rates in-game ---------------------------------------------------- */
+
+.check-intro {
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--raised);
+  font-size: 12px;
+}
+
+.check-intro p {
+  margin: 0 0 8px;
+  color: var(--text);
+}
+
+.check-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.check-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+
+.check-row input {
+  width: 100px;
+}
+
+.check-row input.changed {
+  border-color: var(--accent);
+}
+
+.check-row input.bad {
+  border-color: var(--error);
+}
+
+.verdict {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--raised);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.verdict.good {
+  background: #17221a;
+  color: var(--profit);
+}
+
+.verdict.bad {
+  background: #261818;
+  color: var(--error);
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildCycleGraph, findFlips, findLoops, findTwoWay, searchCycles, type SearchStats } from '../src/core'
-import { A, C, D, E, input, market } from './helpers'
+import { buildCycleGraph, combineHours, findFlips, findLoops, findTwoWay, Market, searchCycles, simulateRoute, snapshotsFromGgg, valuate, type SearchStats } from '../src/core'
+import { A, C, D, E, HOUR, input, market } from './helpers'
 
 // Anchors so every currency has a Divine value: 1 D = 100 E, 1 D = 210 C.
 const anchors = [market(D, E, 100, 100), market(D, C, 210, 210)]
@@ -288,5 +288,44 @@ describe('cycle search', () => {
     // Without pruning a 6-trade search here walks over 200 million partial routes.
     expect(stats.visited).toBeLessThan(1000)
     expect(stats.pruned).toBeGreaterThan(0)
+  })
+})
+
+describe('several hours', () => {
+  const hour = (markets: ReturnType<typeof market>[], start: number) =>
+    snapshotsFromGgg({ next_change_id: start + 3600, markets }, start, 0)[0]
+
+  it('keeps pairs that traded every hour, at their worst rate and smallest volume', () => {
+    const now = hour([market(D, E, 100, 104, 5000), market(E, C, 2, 2)], HOUR)
+    const before = hour([market(D, E, 98, 103, 3000)], HOUR - 3600)
+    const merged = combineHours([now, before])!
+    expect(merged.quotes).toHaveLength(1)
+    expect(merged.quotes[0]).toMatchObject({ a: D, b: E, low: 98, high: 104, volumeA: 3000 })
+    expect(merged.windowEnd).toBe(now.windowEnd)
+  })
+
+  it('drops a loop that only worked in the newest hour', () => {
+    // Newest hour: 100 * 2.1 / 200 = 1.05. Hour before, E -> C only got 1.9.
+    const now = hour([market(D, E, 100, 100), market(E, C, 2.1, 2.1), market(D, C, 200, 200)], HOUR)
+    const before = hour([market(D, E, 100, 100), market(E, C, 1.9, 1.9), market(D, C, 200, 200)], HOUR - 3600)
+    const single = new Market([now])
+    const both = new Market([combineHours([now, before])!])
+    const value = valuate(single, D)
+    const base = { ...input([], { [D]: 100 }), divineValue: value, baseValue: value }
+    expect(findLoops({ ...base, market: single, loopMarket: single })).toHaveLength(1)
+    expect(findLoops({ ...base, market: single, loopMarket: both })).toEqual([])
+  })
+})
+
+describe('checking a loop at the rates you see', () => {
+  it('reruns the orders at new rates from the same start', () => {
+    const run = simulateRoute([100, 2.1, 1 / 200], 100)!
+    expect(run.amounts.map((a) => a.get)).toEqual([10000, 21000, 105])
+    const worse = simulateRoute([100, 1.9, 1 / 200], 100)!
+    expect(worse.end).toBe(95)
+  })
+
+  it('reports nothing when an order would get nothing', () => {
+    expect(simulateRoute([0.001, 2], 100)).toBeNull()
   })
 })

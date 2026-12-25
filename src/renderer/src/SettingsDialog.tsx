@@ -101,6 +101,14 @@ export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () =
             <option value="average">Average rate last hour</option>
           </select>
         </label>
+        <NumberField
+          label="Hours a loop must hold up"
+          hint="Each loop step is priced at its worst rate across this many recent hours, and its market must have traded in each. More hours: fewer loops, but more of them still work when you try."
+          value={d.finder.loopHours}
+          min={1}
+          max={4}
+          onChange={(n) => setFinder({ loopHours: Math.round(Math.min(4, Math.max(1, n))) })}
+        />
         <label className="field">
           <span>
             Show two-way flips

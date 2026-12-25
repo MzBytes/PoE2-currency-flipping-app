@@ -47,3 +47,16 @@ export function formatWait(minutes: number): string {
   if (m < 60) return `${m} min`
   return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`
 }
+
+/**
+ * Reads a ratio typed the way the exchange shows it, "10 : 1" or "1 : 2.1",
+ * where the first number is what you give and the second what you get.
+ * Returns the rate (get per give), or null if it isn't a ratio.
+ */
+export function parseRatio(text: string): number | null {
+  const m = text.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*$/)
+  if (!m) return null
+  const give = Number(m[1])
+  const get = Number(m[2])
+  return give > 0 && get > 0 ? get / give : null
+}

@@ -5,6 +5,7 @@ import {
   formatAge,
   formatRatio,
   formatWait,
+  parseRatio,
   parseRateLimits,
   quotesFromNinja,
   waitAfterResponse,
@@ -152,6 +153,15 @@ describe('formatting', () => {
     expect(formatRatio(2.1)).toBe('1 : 2.1')
     expect(formatRatio(0.5)).toBe('2 : 1')
     expect(formatRatio(1 / 310)).toBe('310 : 1')
+  })
+
+  it('reads ratios typed the way the exchange shows them', () => {
+    expect(parseRatio('10 : 1')).toBeCloseTo(0.1)
+    expect(parseRatio('1:2.1')).toBeCloseTo(2.1)
+    expect(parseRatio('1,000 : 3')).toBeCloseTo(0.003)
+    expect(parseRatio('2.1')).toBeNull()
+    expect(parseRatio('0 : 1')).toBeNull()
+    expect(parseRatio(formatRatio(1 / 310))).toBeCloseTo(1 / 310)
   })
 
   it('writes fill times', () => {
