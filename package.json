@@ -1,7 +1,7 @@
 {
   "name": "poe2-currency-flipper",
   "productName": "PoE2 Flip Finder",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Finds currency flips on the Path of Exile 2 Currency Exchange from public hourly market data.",
   "main": "out/main/index.js",
   "author": "MzBytes",
