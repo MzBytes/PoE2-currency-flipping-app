@@ -35,8 +35,8 @@ export interface FinderOptions {
   twoWayMaxWaitMinutes: number
   /** Two-way flips only use markets trading at least this much per hour, in Divine. */
   twoWayMinVolumeDivine: number
-  /** Loops only pass through this many of the busiest currencies (plus the ones you hold). */
-  loopNodeLimit: number
+  /** Smallest profit worth listing, as a fraction (0.03 = 3%). Routes that can't reach it are pruned early. */
+  minGain: number
 }
 
 export const DEFAULT_FINDER_OPTIONS: FinderOptions = {
@@ -51,7 +51,7 @@ export const DEFAULT_FINDER_OPTIONS: FinderOptions = {
   includeTwoWay: true,
   twoWayMaxWaitMinutes: 15,
   twoWayMinVolumeDivine: 100,
-  loopNodeLimit: 150,
+  minGain: 0,
 }
 
 export interface FinderInput {
@@ -124,9 +124,9 @@ function simulate(legs: Leg[], start: number): Run | null {
 
 /** Start amounts worth trying: every amount when the cap is small, otherwise the top of the range plus a spread below it. */
 function startCandidates(limit: number): number[] {
-  if (limit <= 3000) return Array.from({ length: limit }, (_, i) => limit - i)
+  if (limit <= 1500) return Array.from({ length: limit }, (_, i) => limit - i)
   const out = new Set<number>()
-  for (let i = 0; i < 1000; i++) out.add(limit - i)
+  for (let i = 0; i < 500; i++) out.add(limit - i)
   for (let x = limit; x >= 1; x = Math.floor(x / 1.03)) out.add(x)
   return [...out]
 }
@@ -236,50 +236,140 @@ export function findTwoWay(input: FinderInput): Flip[] {
   return flips
 }
 
-/** Rotates a cycle so its smallest id comes first, keeping direction. */
-export function cycleKey(nodes: ItemId[]): string {
-  let best = 0
-  for (let i = 1; i < nodes.length; i++) if (nodes[i] < nodes[best]) best = i
-  return [...nodes.slice(best), ...nodes.slice(0, best)].join('>')
-}
-
 /** The rate a loop step is priced at, `to` per `from`. */
 export function loopStepRate(edge: Edge, opts: Pick<FinderOptions, 'loopRate'>): number {
   return opts.loopRate === 'average' ? edge.mid : edge.low
 }
 
 /**
- * Loops of 3 or more trades whose rates multiply to more than 1, so you end
- * with more of the currency you started with. These come from markets
- * disagreeing with each other. By default every step is priced at the worst
- * rate traded last hour. Steps with a wide range, too little volume, or a rate
- * far from the rest of the market are left out, since those are almost always
- * one odd trade.
+ * A market graph packed into flat arrays for the cycle search. Items are
+ * numbered 0..n-1; the edges leaving item v are `edgeStart[v]` up to
+ * `edgeStart[v + 1]`, each with a target and the log of its rate.
  */
-export function findLoops(input: FinderInput): Flip[] {
+export interface CycleGraph {
+  n: number
+  edgeStart: Int32Array
+  edgeTo: Int32Array
+  edgeLog: Float64Array
+}
+
+export function buildCycleGraph(n: number, edges: { from: number; to: number; rate: number }[]): CycleGraph {
+  const count = new Int32Array(n + 1)
+  for (const e of edges) count[e.from + 1]++
+  for (let v = 0; v < n; v++) count[v + 1] += count[v]
+  const edgeStart = count.slice()
+  const fill = count.slice()
+  const edgeTo = new Int32Array(edges.length)
+  const edgeLog = new Float64Array(edges.length)
+  for (const e of edges) {
+    const i = fill[e.from]++
+    edgeTo[i] = e.to
+    edgeLog[i] = Math.log(e.rate)
+  }
+  return { n, edgeStart, edgeTo, edgeLog }
+}
+
+export interface SearchStats {
+  /** Partial routes the search stepped into. */
+  visited: number
+  /** Partial routes skipped because no ending could reach the threshold. */
+  pruned: number
+}
+
+/**
+ * Finds every simple cycle through `source` with `minLen` to `maxLen` edges
+ * whose log rates add up to more than `threshold`, and calls `onCycle` with
+ * its edge indexes.
+ *
+ * Exhaustive but pruned. A backward pass first works out, for every item and
+ * every number of trades left, the best log return to `source` any walk could
+ * get. Simple routes are a subset of walks, so that's an upper bound. A
+ * partial route whose sum plus that bound can't beat the threshold has no
+ * extension worth finding and is skipped. Because most market directions lose
+ * a little at real rates, almost every branch dies within a step or two.
+ */
+export function searchCycles(
+  g: CycleGraph,
+  source: number,
+  maxLen: number,
+  threshold: number,
+  onCycle: (edges: Int32Array, length: number, logSum: number) => void,
+  minLen = 3,
+  stats?: SearchStats,
+): void {
+  const { n, edgeStart, edgeTo, edgeLog } = g
+  // best[r][v]: best log return from v to source in at most r trades.
+  const best: Float64Array[] = [new Float64Array(n).fill(-Infinity)]
+  best[0][source] = 0
+  for (let r = 1; r < maxLen; r++) {
+    const prev = best[r - 1]
+    const cur = prev.slice()
+    for (let v = 0; v < n; v++) {
+      for (let i = edgeStart[v]; i < edgeStart[v + 1]; i++) {
+        const t = prev[edgeTo[i]] + edgeLog[i]
+        if (t > cur[v]) cur[v] = t
+      }
+    }
+    best.push(cur)
+  }
+
+  const eps = 1e-12
+  const onPath = new Uint8Array(n)
+  const path = new Int32Array(maxLen)
+  onPath[source] = 1
+
+  const walk = (v: number, depth: number, sum: number) => {
+    for (let i = edgeStart[v]; i < edgeStart[v + 1]; i++) {
+      const u = edgeTo[i]
+      const next = sum + edgeLog[i]
+      if (u === source) {
+        if (depth + 1 >= minLen && next > threshold + eps) {
+          path[depth] = i
+          onCycle(path, depth + 1, next)
+        }
+        continue
+      }
+      const left = maxLen - depth - 1
+      if (onPath[u] || left < 1) continue
+      if (next + best[left][u] <= threshold + eps) {
+        if (stats) stats.pruned++
+        continue
+      }
+      if (stats) stats.visited++
+      onPath[u] = 1
+      path[depth] = i
+      walk(u, depth + 1, next)
+      onPath[u] = 0
+    }
+  }
+  walk(source, 0, 0)
+}
+
+/** Most loops sized per search; the rest are the ones with the smallest gain before rounding. */
+const MAX_LOOP_CANDIDATES = 3000
+
+/**
+ * Loops of 3 or more trades that start and end with a currency you hold and
+ * end with more of it. Every traded item is searched, with the route length
+ * capped at `maxLoopLength`. Each currency you hold gets its own version of a
+ * loop, sized to that stack. By default every step is priced at the worst
+ * rate traded last hour. Steps with too little volume, a wide rate range, or
+ * a rate far from the rest of the market are left out, since those are almost
+ * always one odd trade.
+ */
+export function findLoops(input: FinderInput, stats?: SearchStats): Flip[] {
   const opts = resolveOptions(input)
   const { market } = input
   const maxLen = Math.max(3, Math.floor(opts.maxLoopLength))
 
-  // Keep the search small: the busiest currencies plus the ones you hold.
-  const busy = new Map<ItemId, number>()
+  const ids: ItemId[] = []
+  const index = new Map<ItemId, number>()
   for (const item of market.items()) {
     if (input.allowed && !input.allowed.has(item)) continue
-    const v = input.divineValue.get(item)
-    if (!v) continue
-    const traded = (market.out.get(item) ?? []).reduce((s, e) => s + e.volumeFrom * v, 0)
-    busy.set(item, traded)
+    if (!input.divineValue.get(item)) continue
+    index.set(item, ids.length)
+    ids.push(item)
   }
-  const nodes = new Set(
-    [...busy.entries()]
-      .sort((x, y) => y[1] - x[1])
-      .slice(0, opts.loopNodeLimit)
-      .map(([id]) => id),
-  )
-  const starts = Object.entries(input.holdings)
-    .filter(([id, n]) => n >= 1 && busy.has(id))
-    .map(([id]) => id)
-  for (const s of starts) nodes.add(s)
 
   const trusted = (e: Edge) => {
     if (e.high / e.low > opts.maxSpread) return false
@@ -287,48 +377,37 @@ export function findLoops(input: FinderInput): Flip[] {
     const gap = loopStepRate(e, opts) / implied
     return gap <= opts.maxLoopDeviation && gap >= 1 / opts.maxLoopDeviation
   }
-  const adj = new Map<ItemId, Edge[]>()
-  for (const n of nodes) {
-    adj.set(
-      n,
-      (market.out.get(n) ?? []).filter((e) => nodes.has(e.to) && liquid(e, input, opts) && trusted(e)),
-    )
-  }
-
-  const best = new Map<string, Flip>()
-  const path: Edge[] = []
-  const onPath = new Set<ItemId>()
-
-  const visit = (start: ItemId, at: ItemId, product: number) => {
-    for (const e of adj.get(at) ?? []) {
-      if (e.to === start) {
-        if (path.length + 1 >= 3 && product * loopStepRate(e, opts) > 1) {
-          const legs = [...path, e].map((edge) => ({ edge, rate: loopStepRate(edge, opts) }))
-          const flip = sizeFlip('loop', legs, input, opts)
-          if (flip) {
-            const key = cycleKey(flip.route.slice(0, -1))
-            const prev = best.get(key)
-            if (!prev || flip.profitBase > prev.profitBase) best.set(key, flip)
-          }
-        }
-        continue
-      }
-      // Taking e and then closing the loop adds two trades.
-      if (onPath.has(e.to) || path.length + 2 > maxLen) continue
-      path.push(e)
-      onPath.add(e.to)
-      visit(start, e.to, product * loopStepRate(e, opts))
-      onPath.delete(e.to)
-      path.pop()
+  const edges: Edge[] = []
+  const packed: { from: number; to: number; rate: number }[] = []
+  for (const from of ids) {
+    for (const e of market.out.get(from) ?? []) {
+      const to = index.get(e.to)
+      if (to === undefined || !liquid(e, input, opts) || !trusted(e)) continue
+      edges.push(e)
+      packed.push({ from: index.get(from)!, to, rate: loopStepRate(e, opts) })
     }
   }
+  // buildCycleGraph groups edges by item; remember which Edge each slot holds.
+  const graph = buildCycleGraph(ids.length, packed)
+  const slotEdge: Edge[] = new Array(packed.length)
+  const fill = graph.edgeStart.slice()
+  packed.forEach((p, k) => (slotEdge[fill[p.from]++] = edges[k]))
 
-  for (const s of starts) {
-    onPath.add(s)
-    visit(s, s, 1)
-    onPath.delete(s)
+  const threshold = Math.log1p(Math.max(0, opts.minGain))
+  const flips: Flip[] = []
+  for (const [start, amount] of Object.entries(input.holdings)) {
+    const source = index.get(start)
+    if (source === undefined || !(amount >= 1)) continue
+    const found: { edges: number[]; logSum: number }[] = []
+    searchCycles(graph, source, maxLen, threshold, (path, length, logSum) => found.push({ edges: Array.from(path.subarray(0, length)), logSum }), 3, stats)
+    if (found.length > MAX_LOOP_CANDIDATES) found.sort((x, y) => y.logSum - x.logSum).length = MAX_LOOP_CANDIDATES
+    for (const c of found) {
+      const legs = c.edges.map((i) => ({ edge: slotEdge[i], rate: Math.exp(graph.edgeLog[i]) }))
+      const flip = sizeFlip('loop', legs, input, opts)
+      if (flip && flip.profitPct >= opts.minGain) flips.push(flip)
+    }
   }
-  return [...best.values()]
+  return flips
 }
 
 export function findFlips(input: FinderInput): Flip[] {

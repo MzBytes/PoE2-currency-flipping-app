@@ -112,7 +112,7 @@ export class Controller {
     if (saved && savedVersion < SETTINGS_VERSION) {
       // 0.1.2 changed how flips are found; old saved numbers would hide most loops.
       this.settings = merge(this.settings, {
-        finder: { minLiquidityDivine: 20, volumeShare: 0.25, loopNodeLimit: 150, loopRate: 'instant', includeTwoWay: true },
+        finder: { minLiquidityDivine: 20, volumeShare: 0.25, loopRate: 'instant', includeTwoWay: true },
         maxTrades: Math.min(6, Math.max(2, this.settings.maxTrades)),
       })
       store.setSetting('settings', this.settings)
@@ -381,7 +381,7 @@ export class Controller {
       gold,
       allowed: new Set(state.catalog.keys()),
       // The "up to N trades" filter is also how long a loop the search looks for.
-      options: { ...this.settings.finder, maxLoopLength: Math.max(3, this.settings.maxTrades) },
+      options: { ...this.settings.finder, maxLoopLength: Math.max(3, this.settings.maxTrades), minGain: this.settings.minProfitPct },
     })
     const shown = this.settings.show === 'all' ? found : found.filter((f) => f.kind === this.settings.show)
     const ranked = rankFlips(shown, {

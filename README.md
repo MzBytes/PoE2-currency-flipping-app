@@ -126,7 +126,17 @@ The app looks for loops: trade A for B, B for C, and so on, until you're back to
 - Every step is priced at the **worst rate traded last hour** by default. An order placed now at that rate or better should fill straight away. Settings can switch this to last hour's average rate, which finds more loops but fills more slowly.
 - **Up to N trades** in the filter bar is an upper limit: "up to 5" lists two-way flips and loops of 3, 4 and 5 trades. Allowing more trades usually finds more loops, at the cost of more orders and more gold.
 - A step is skipped if its market traded less than 20 Divine worth last hour, if its rate moved more than 30% within the hour, or if its rate is more than 15% away from what the rest of the market implies. Those are almost always one odd trade, not a real chance.
-- The search goes through the 150 busiest items plus the ones you hold.
+- Every currency you hold is tried as a starting point, and each one gets its own version of a loop, sized to that stack. Hold Chaos and Exalted and you'll see a loop's Chaos version and its Exalted version.
+
+### How the search works
+
+The app checks every route that starts and ends at a currency you hold, through any of the ~700 traded items, up to the trade limit. Doing that naively blows up: most items trade against Divine, Exalted and Chaos, so a 6-trade search walks hundreds of millions of routes. It stays fast (a few milliseconds) because of three things:
+
+1. **Logs instead of products.** A route's result is the product of its rates. In logs that's a sum, and a route makes money exactly when the sum is above zero (or above your minimum profit).
+2. **An exact bound.** Before searching from a currency, a backward pass works out, for every item and every number of trades left, the best possible return to that currency. A partial route that can't reach the minimum profit even with the best possible ending is dropped with everything after it. The bound can only overestimate, so no profitable route is ever skipped; the tests check this against a brute-force search on random markets.
+3. **Only trustworthy markets.** Market directions that fail the volume, range or distance checks above are left out before the search. On the raw data, one-off trades at absurd ratios produce millions of fake "profitable" loops; after the checks, a real hour has a few dozen.
+
+Only routes that pass are sized for whole-unit rounding and priced in gold, then sorted by profit.
 
 ### Two-way flips
 

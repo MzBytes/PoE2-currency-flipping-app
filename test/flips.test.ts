@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cycleKey, findFlips, findLoops, findTwoWay } from '../src/core'
+import { buildCycleGraph, findFlips, findLoops, findTwoWay, searchCycles, type SearchStats } from '../src/core'
 import { A, C, D, E, input, market } from './helpers'
 
 // Anchors so every currency has a Divine value: 1 D = 100 E, 1 D = 210 C.
@@ -125,10 +125,17 @@ describe('loops', () => {
     expect(flips[0].profit).toBe(5)
   })
 
-  it('reports each cycle once even when you hold several of its currencies', () => {
+  it('lists a loop once for each currency you hold on it', () => {
     const m = [market(D, E, 100, 100), market(E, C, 2.1, 2.1), market(D, C, 200, 200)]
     const flips = findLoops(input(m, { [D]: 100, [E]: 20000, [C]: 40000 }))
-    expect(flips).toHaveLength(1)
+    expect(flips.map((f) => f.route.join('>')).sort()).toEqual([[C, D, E, C], [D, E, C, D], [E, C, D, E]].map((r) => r.join('>')).sort())
+    for (const f of flips) expect(f.profitPct).toBeCloseTo(0.05, 2)
+  })
+
+  it('leaves out loops below the minimum profit', () => {
+    const m = [market(D, E, 100, 100), market(E, C, 2.1, 2.1), market(D, C, 200, 200)]
+    expect(findLoops(input(m, { [D]: 100 }, { options: { minGain: 0.04 } }))).toHaveLength(1)
+    expect(findLoops(input(m, { [D]: 100 }, { options: { minGain: 0.06 } }))).toEqual([])
   })
 
   it('skips loop steps far from the rate the rest of the market implies', () => {
@@ -190,10 +197,6 @@ describe('loops', () => {
     expect(f.profit).toBe(best)
   })
 
-  it('rotates cycles to a stable key', () => {
-    expect(cycleKey(['b', 'c', 'a'])).toBe('a>b>c')
-    expect(cycleKey(['a', 'c', 'b'])).toBe('a>c>b')
-  })
 })
 
 describe('flip list', () => {
@@ -208,5 +211,82 @@ describe('flip list', () => {
   it('only gives loop steps no wait time', () => {
     const flips = findFlips(input(m, { [E]: 1000 }))
     for (const f of flips) expect(f.steps.every((s) => (s.waitMinutes === undefined) === (f.kind === 'loop'))).toBe(true)
+  })
+})
+
+describe('cycle search', () => {
+  /** Small seeded random number generator so failures can be reproduced. */
+  function rng(seed: number) {
+    return () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      return seed / 2 ** 32
+    }
+  }
+
+  /** Every simple cycle through `source`, found the slow way. */
+  function bruteForce(n: number, edges: { from: number; to: number; rate: number }[], source: number, maxLen: number, threshold: number) {
+    const out: string[] = []
+    const walk = (v: number, path: number[], used: Set<number>, sum: number) => {
+      edges.forEach((e, i) => {
+        if (e.from !== v) return
+        const next = sum + Math.log(e.rate)
+        if (e.to === source) {
+          if (path.length + 1 >= 3 && next > threshold + 1e-12) out.push([...path, i].join(','))
+          return
+        }
+        if (used.has(e.to) || path.length + 1 >= maxLen) return
+        used.add(e.to)
+        walk(e.to, [...path, i], used, next)
+        used.delete(e.to)
+      })
+    }
+    walk(source, [], new Set([source]), 0)
+    return out.sort()
+  }
+
+  it('finds exactly the cycles a brute-force search finds', () => {
+    const random = rng(7)
+    for (let trial = 0; trial < 60; trial++) {
+      const n = 4 + Math.floor(random() * 6)
+      // Prices that roughly agree, with some noise, like a real market.
+      const value = Array.from({ length: n }, () => 0.5 + random() * 100)
+      const edges: { from: number; to: number; rate: number }[] = []
+      for (let a = 0; a < n; a++)
+        for (let b = 0; b < n; b++)
+          if (a !== b && random() < 0.6) edges.push({ from: a, to: b, rate: (value[a] / value[b]) * (0.9 + random() * 0.2) })
+      const g = buildCycleGraph(n, edges)
+      // Map the graph's edge slots back to the input order.
+      const slot: number[] = []
+      const fill = g.edgeStart.slice()
+      edges.forEach((e, i) => (slot[fill[e.from]++] = i))
+      for (const maxLen of [3, 4, 5, 6]) {
+        for (const threshold of [0, Math.log(1.05)]) {
+          const source = Math.floor(random() * n)
+          const found: string[] = []
+          searchCycles(g, source, maxLen, threshold, (path, len) => found.push(Array.from(path.subarray(0, len)).map((k) => slot[k]).join(',')))
+          expect(found.sort()).toEqual(bruteForce(n, edges, source, maxLen, threshold))
+        }
+      }
+    }
+  })
+
+  it('skips most of a large consistent market without visiting it', () => {
+    // 300 items all trading against 3 hubs at fair prices minus a small fee:
+    // nothing is profitable, so the bound should cut nearly everything.
+    const n = 303
+    const value = Array.from({ length: n }, (_, i) => (i < 3 ? 1 : 0.01 + (i % 17) * 0.05))
+    const edges: { from: number; to: number; rate: number }[] = []
+    for (let a = 3; a < n; a++)
+      for (let hub = 0; hub < 3; hub++) {
+        edges.push({ from: a, to: hub, rate: (value[a] / value[hub]) * 0.99 })
+        edges.push({ from: hub, to: a, rate: (value[hub] / value[a]) * 0.99 })
+      }
+    const stats: SearchStats = { visited: 0, pruned: 0 }
+    let cycles = 0
+    searchCycles(buildCycleGraph(n, edges), 0, 6, 0, () => cycles++, 3, stats)
+    expect(cycles).toBe(0)
+    // Without pruning a 6-trade search here walks over 200 million partial routes.
+    expect(stats.visited).toBeLessThan(1000)
+    expect(stats.pruned).toBeGreaterThan(0)
   })
 })
