@@ -94,16 +94,16 @@ export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () =
         <label className="field">
           <span>
             Price loops at
-            <small>Worst rate: what an order placed now should get straight away. Average: last hour's typical rate, more loops but slower fills.</small>
+            <small>Average: the rate the hour's trades averaged out to. Worst rate: what an order placed now should get straight away, fewer loops.</small>
           </span>
           <select value={d.finder.loopRate} onChange={(e) => setFinder({ loopRate: e.target.value as 'instant' | 'average' })}>
-            <option value="instant">Worst rate last hour</option>
-            <option value="average">Average rate last hour</option>
+            <option value="average">Average rate</option>
+            <option value="instant">Worst rate</option>
           </select>
         </label>
         <NumberField
           label="Hours a loop must hold up"
-          hint="Each loop step is priced at its worst rate across this many recent hours, and its market must have traded in each. More hours: fewer loops, but more of them still work when you try."
+          hint="1 uses only the latest hour. More hours means a loop's markets must also have traded, without big swings, in the hours before: fewer loops, but more of them still work when you try. With worst-rate pricing, each step uses its worst rate across those hours."
           value={d.finder.loopHours}
           min={1}
           max={4}

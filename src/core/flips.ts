@@ -24,9 +24,10 @@ export interface FinderOptions {
   /** Most trades in a loop. */
   maxLoopLength: number
   /**
-   * Rate each loop step is priced at. 'instant' uses the worst rate traded
-   * last hour, which an order placed now should match or beat straight away.
-   * 'average' uses the hour's volume-weighted rate.
+   * Rate each loop step is priced at. 'average' (the default) uses the hour's
+   * volume-weighted rate: everything traded divided by everything given.
+   * 'instant' uses the worst rate traded, which an order placed now should
+   * match or beat straight away.
    */
   loopRate: 'instant' | 'average'
   /** Also list two-way flips, which need orders that wait for a fill. */
@@ -51,12 +52,12 @@ export const DEFAULT_FINDER_OPTIONS: FinderOptions = {
   minLiquidityDivine: 20,
   maxLoopDeviation: 1.15,
   maxLoopLength: 4,
-  loopRate: 'instant',
+  loopRate: 'average',
   includeTwoWay: true,
   twoWayMaxWaitMinutes: 15,
   twoWayMinVolumeDivine: 100,
   minGain: 0,
-  loopHours: 2,
+  loopHours: 1,
   loopMaxSpread: 1.6,
 }
 
@@ -369,8 +370,8 @@ const MAX_LOOP_CANDIDATES = 3000
  * Loops of 3 or more trades that start and end with a currency you hold and
  * end with more of it. Every traded item is searched, with the route length
  * capped at `maxLoopLength`. Each currency you hold gets its own version of a
- * loop, sized to that stack. By default every step is priced at the worst
- * rate traded last hour. Steps with too little volume, a wide rate range, or
+ * loop, sized to that stack. By default every step is priced at the hour's
+ * average rate. Steps with too little volume, a wide rate range, or
  * a rate far from the rest of the market are left out, since those are almost
  * always one odd trade.
  */

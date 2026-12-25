@@ -123,9 +123,9 @@ For each pair it uses:
 
 The app looks for loops: trade A for B, B for C, and so on, until you're back to A with more than you started with. That happens when markets disagree. For example, Chaos may buy a Perfect Iron Rune cheaper than the Exalted Orbs that rune sells for imply.
 
-- Every step is priced at its **worst rate across the last 2 hours** by default, and its market must have traded in both. Settings can change the number of hours (1 to 4) or switch to the average rate. Testing on stored data showed why: of the loops found from a single hour, only about 4 in 10 still made money an hour later; requiring them to hold up over 2 to 3 hours raised that to roughly 5 to 7 in 10, with fewer and smaller loops.
+- Every step is priced at the **average rate from the latest hour** by default: everything traded in that market divided by everything given. Settings can switch to the worst rate traded instead (what an order placed now should get straight away, so fewer loops), and can require a loop's markets to have held up over several hours. Testing on stored data showed that only about 4 in 10 loops from a single hour still made money an hour later, which is why checking the rates in-game first matters.
 - **Up to N trades** in the filter bar is an upper limit: "up to 5" lists two-way flips and loops of 3, 4 and 5 trades. Allowing more trades usually finds more loops, at the cost of more orders.
-- A step is skipped if its market traded less than 20 Divine worth in any of those hours, if its rate moved more than 60% across them, or if its rate is more than 15% away from what the rest of the market implies. Those are almost always one odd trade, not a real chance.
+- A step is skipped if its market traded less than 20 Divine worth that hour, if its rate swung more than 60% within it, or if its rate is more than 15% away from what the rest of the market implies. Those are almost always one odd trade, not a real chance.
 - Every currency you hold is tried as a starting point, and each one gets its own version of a loop, sized to that stack. Hold Chaos and Exalted and you'll see a loop's Chaos version and its Exalted version.
 
 ### Check the rates before you trade

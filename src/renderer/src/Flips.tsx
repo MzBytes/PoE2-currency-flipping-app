@@ -191,7 +191,7 @@ export function StepsPanel({ flip, now, loopRate, loopHours }: { flip: Flip | nu
           ? 'place each order and wait for it to fill; the times are estimates from last hour’s volume'
           : loopRate === 'instant'
             ? `each rate is the worst one traded ${loopHours > 1 ? `in the last ${loopHours} hours` : 'last hour'}, so it should fill straight away`
-            : 'each rate is last hour’s average, so fills may take a while'}
+            : 'each rate is the average traded in the latest hour, so check it in-game first'}
         {flip.limitedBy === 'liquidity' && ' · sized to what the market traded'}
       </p>
       {isLoop && (

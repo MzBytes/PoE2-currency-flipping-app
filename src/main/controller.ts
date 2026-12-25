@@ -42,7 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 const MIN = 60_000
-const SETTINGS_VERSION = 4
+const SETTINGS_VERSION = 5
 const DAY = 86_400_000
 const REFRESH_COOLDOWN = MIN
 const NINJA_MANUAL_GAP = 10 * MIN
@@ -123,6 +123,11 @@ export class Controller {
       const old = this.settings as unknown as { gold?: unknown; sort: string }
       delete old.gold
       if (old.sort === 'gold') this.settings.sort = 'profit'
+      store.setSetting('settings', this.settings)
+    }
+    if (saved && savedVersion < 5) {
+      // 0.1.7 prices loops at the average rate from the latest hour by default.
+      this.settings = merge(this.settings, { finder: { loopRate: 'average', loopHours: 1 } })
       store.setSetting('settings', this.settings)
     }
     store.setSetting('settingsVersion', SETTINGS_VERSION)
@@ -379,13 +384,20 @@ export class Controller {
     return this.marketState
   }
 
+  private flipCache: { key: string; flips: Flip[] } | null = null
+
   private computeFlips(league: string): { flips: Flip[]; state: MarketState | null } {
     const state = this.market(league)
     if (!state || state.market.edges.size === 0) return { flips: [], state }
+    const holdings = this.store.holdings(league)
+    const s = this.settings
+    // The search only depends on these, so reuse the last result until one changes.
+    const key = JSON.stringify([state.key, holdings, s.finder, s.goldFees, s.minProfitPct, s.maxTrades, s.sort, s.show])
+    if (this.flipCache?.key === key) return { flips: this.flipCache.flips, state }
     const found = findFlips({
       market: state.market,
       loopMarket: state.loopMarket,
-      holdings: this.store.holdings(league),
+      holdings,
       divineValue: state.divineValue,
       baseValue: state.baseValue,
       fees: this.settings.goldFees,
@@ -399,7 +411,9 @@ export class Controller {
       maxTrades: this.settings.maxTrades,
       sort: this.settings.sort,
     })
-    return { flips: ranked.slice(0, 100), state }
+    const flips = ranked.slice(0, 100)
+    this.flipCache = { key, flips }
+    return { flips, state }
   }
 
   private checkNotifications() {

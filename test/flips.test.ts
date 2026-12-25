@@ -145,8 +145,10 @@ describe('loops', () => {
   })
 
   it('skips loop steps with a wide rate range', () => {
-    const m = [market(D, E, 100, 100), market(E, C, 1.7, 2.6), market(D, C, 200, 200)]
+    // E -> C averaged 2.2 (a 10% gain) but swung between 1.5 and 2.6, a 73% range.
+    const m = [market(D, E, 100, 100), market(E, C, 1.5, 2.6, 1e9, 2.2e9), market(D, C, 200, 200)]
     expect(findLoops(input(m, { [D]: 100 }))).toEqual([])
+    expect(findLoops(input(m, { [D]: 100 }, { options: { loopMaxSpread: 2 } }))).toHaveLength(1)
   })
 
   it('keeps routes inside the allowed items', () => {
@@ -163,20 +165,20 @@ describe('loops', () => {
     expect(f.steps).toHaveLength(5)
   })
 
-  it('prices steps at the worst rate traded by default', () => {
-    // E -> C traded between 2.0 and 2.205. At the worst rate the loop loses
-    // (100 * 2.0 / 200 = 1.0); at the average it gains (100 * 2.1 / 200 = 1.05).
+  it('prices steps at the average rate by default', () => {
+    // E -> C traded between 2.0 and 2.205, averaging 2.1. At the average the loop
+    // gains (100 * 2.1 / 200 = 1.05); at the worst rate it doesn't (100 * 2.0 / 200 = 1.0).
     const m = [market(D, E, 100, 100), market(E, C, 2.0, 2.205), market(D, C, 200, 200)]
-    expect(findLoops(input(m, { [D]: 100 }))).toEqual([])
-    const [f] = findLoops(input(m, { [D]: 100 }, { options: { loopRate: 'average' } }))
+    const [f] = findLoops(input(m, { [D]: 100 }))
     expect(f.route).toEqual([D, E, C, D])
     expect(f.steps[1].rate).toBeCloseTo(2.1)
+    expect(findLoops(input(m, { [D]: 100 }, { options: { loopRate: 'instant' } }))).toEqual([])
   })
 
-  it('uses the worst rate for each step of an instant loop', () => {
+  it('uses the worst rate for each step when asked', () => {
     // At the worst rates: 100 * 2.1 / 200 = 1.05 still gains.
     const m = [market(D, E, 100, 100), market(E, C, 2.1, 2.2), market(D, C, 200, 200)]
-    const [f] = findLoops(input(m, { [D]: 100 }))
+    const [f] = findLoops(input(m, { [D]: 100 }, { options: { loopRate: 'instant' } }))
     expect(f.steps[1].rate).toBeCloseTo(2.1)
     expect(f.endAmount).toBe(105)
   })
@@ -301,6 +303,8 @@ describe('several hours', () => {
     const merged = combineHours([now, before])!
     expect(merged.quotes).toHaveLength(1)
     expect(merged.quotes[0]).toMatchObject({ a: D, b: E, low: 98, high: 104, volumeA: 3000 })
+    // The newest hour's average rate survives the merge.
+    expect(merged.quotes[0].volumeB / merged.quotes[0].volumeA).toBeCloseTo(now.quotes[0].volumeB / now.quotes[0].volumeA)
     expect(merged.windowEnd).toBe(now.windowEnd)
   })
 
@@ -311,7 +315,7 @@ describe('several hours', () => {
     const single = new Market([now])
     const both = new Market([combineHours([now, before])!])
     const value = valuate(single, D)
-    const base = { ...input([], { [D]: 100 }), divineValue: value, baseValue: value }
+    const base = { ...input([], { [D]: 100 }, { options: { loopRate: 'instant' } }), divineValue: value, baseValue: value }
     expect(findLoops({ ...base, market: single, loopMarket: single })).toHaveLength(1)
     expect(findLoops({ ...base, market: single, loopMarket: both })).toEqual([])
   })
