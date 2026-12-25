@@ -38,3 +38,12 @@ export function formatCountdown(ms: number): string {
   const min = Math.ceil(s / 60)
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`
 }
+
+/** "under a minute", "8 min", "1 h 10 min" */
+export function formatWait(minutes: number): string {
+  if (!Number.isFinite(minutes)) return 'unknown time'
+  if (minutes < 1) return 'under a minute'
+  const m = Math.round(minutes)
+  if (m < 60) return `${m} min`
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`
+}

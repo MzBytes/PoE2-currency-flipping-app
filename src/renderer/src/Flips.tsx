@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
-import { formatAge, formatAmount, formatGold, formatPct, formatRatio, type Flip, type ItemId, type Step } from '../../core'
+import { formatAge, formatAmount, formatGold, formatPct, formatRatio, formatWait, type Flip, type ItemId, type Step } from '../../core'
 import type { HistoryPointView } from '../../shared/types'
 import { GoldIcon, ItemIcon, readLocal, useItemName, writeLocal } from './ui'
+
+/** "under a minute" or "about 8 min"; the times are rough estimates. */
+function fillTime(minutes: number): string {
+  const text = formatWait(minutes)
+  return minutes < 1 ? text : `about ${text}`
+}
 
 export function FlipRow({ flip, selected, onSelect, baseId, now }: { flip: Flip; selected: boolean; onSelect: () => void; baseId: ItemId; now: number }) {
   const name = useItemName()
@@ -14,7 +20,9 @@ export function FlipRow({ flip, selected, onSelect, baseId, now }: { flip: Flip;
             <ItemIcon id={id} />
           </span>
         ))}
-        <span className="kind">{flip.kind === 'two-way' ? 'two-way' : `loop · ${flip.steps.length} trades`}</span>
+        <span className="kind">
+          {flip.kind === 'two-way' ? `two-way · both orders fill in ${fillTime(flip.waitMinutes ?? 0)}` : `loop · ${flip.steps.length} trades`}
+        </span>
       </div>
       <div className="profit">
         +{formatAmount(flip.profit)} <ItemIcon id={flip.start} small />
@@ -110,7 +118,7 @@ function HistoryChart({ a, b }: { a: ItemId; b: ItemId }) {
   )
 }
 
-export function StepsPanel({ flip, now }: { flip: Flip | null; now: number }) {
+export function StepsPanel({ flip, now, loopRate }: { flip: Flip | null; now: number; loopRate: 'instant' | 'average' }) {
   const name = useItemName()
   const storeKey = flip ? `steps:${flip.key}:${flip.dataTime}` : ''
   const [done, setDone] = useState<number[]>([])
@@ -146,8 +154,10 @@ export function StepsPanel({ flip, now }: { flip: Flip | null; now: number }) {
       <p className="steps-sub">
         Data from {formatAge(now - flip.dataTime)} ·{' '}
         {flip.kind === 'two-way'
-          ? 'aims inside last hour’s range, so place it and wait for a fill'
-          : 'markets disagreed at their middle rates'}
+          ? 'place each order and wait for it to fill; the times are estimates from last hour’s volume'
+          : loopRate === 'instant'
+            ? 'each rate is the worst one traded last hour, so it should fill straight away'
+            : 'each rate is last hour’s average, so fills may take a while'}
         {flip.limitedBy === 'liquidity' && ' · sized to what the market traded'}
       </p>
       {flip.steps.map((s, i) => (
@@ -161,6 +171,7 @@ export function StepsPanel({ flip, now }: { flip: Flip | null; now: number }) {
             </div>
             <div className="ratio">
               at {formatRatio(s.rate)} or better · <GoldIcon /> {formatGold(s.gold)}
+              {s.waitMinutes !== undefined && ` · fills in ${fillTime(s.waitMinutes)}`}
               {s.source === 'ninja' && ' · poe.ninja rate'}
               {feeStep !== i && (
                 <>

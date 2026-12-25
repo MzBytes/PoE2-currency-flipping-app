@@ -36,12 +36,14 @@ export const DEFAULT_SETTINGS: Settings = {
   minProfitPct: DEFAULT_RANK_OPTIONS.minProfitPct,
   maxTrades: DEFAULT_RANK_OPTIONS.maxTrades,
   sort: DEFAULT_RANK_OPTIONS.sort,
+  show: 'all',
   notify: { enabled: false, minProfitPct: 0.05 },
   historyDays: 7,
   backfillHours: 12,
 }
 
 const MIN = 60_000
+const SETTINGS_VERSION = 3
 const DAY = 86_400_000
 const REFRESH_COOLDOWN = MIN
 const NINJA_MANUAL_GAP = 10 * MIN
@@ -104,7 +106,18 @@ export class Controller {
     private version: string,
     private notify: (title: string, body: string) => void,
   ) {
-    this.settings = merge(DEFAULT_SETTINGS, store.getSetting<DeepPartial<Settings>>('settings'))
+    const saved = store.getSetting<DeepPartial<Settings>>('settings')
+    this.settings = merge(DEFAULT_SETTINGS, saved)
+    const savedVersion = store.getSetting<number>('settingsVersion') ?? 1
+    if (saved && savedVersion < SETTINGS_VERSION) {
+      // 0.1.2 changed how flips are found; old saved numbers would hide most loops.
+      this.settings = merge(this.settings, {
+        finder: { minLiquidityDivine: 20, volumeShare: 0.25, loopNodeLimit: 150, loopRate: 'instant', includeTwoWay: true },
+        maxTrades: Math.min(6, Math.max(2, this.settings.maxTrades)),
+      })
+      store.setSetting('settings', this.settings)
+    }
+    store.setSetting('settingsVersion', SETTINGS_VERSION)
     this.lastNinjaFetch = store.getSetting<number>('lastNinjaFetch') ?? 0
     this.http = new Http(this.userAgent, (host) => (host === 'poe.ninja' ? 1500 : 1000))
     this.ggg = new GggSource(this.http, store)
@@ -367,9 +380,11 @@ export class Controller {
       baseValue: state.baseValue,
       gold,
       allowed: new Set(state.catalog.keys()),
-      options: this.settings.finder,
+      // The "up to N trades" filter is also how long a loop the search looks for.
+      options: { ...this.settings.finder, maxLoopLength: Math.max(3, this.settings.maxTrades) },
     })
-    const ranked = rankFlips(found, {
+    const shown = this.settings.show === 'all' ? found : found.filter((f) => f.kind === this.settings.show)
+    const ranked = rankFlips(shown, {
       goldBalance: this.store.gold(league),
       minProfitPct: this.settings.minProfitPct,
       maxTrades: this.settings.maxTrades,
@@ -432,6 +447,9 @@ export class Controller {
   saveSettings(patch: DeepPartial<Settings>) {
     const before = this.settings
     this.settings = merge(this.settings, patch)
+    // Loops need at least 3 trades; 2 only makes sense with two-way flips on.
+    if (!this.settings.finder.includeTwoWay && this.settings.maxTrades < 3) this.settings.maxTrades = 3
+    if (!this.settings.finder.includeTwoWay && this.settings.show === 'two-way') this.settings.show = 'all'
     this.store.setSetting('settings', this.settings)
     if (before.ninjaEnabled !== this.settings.ninjaEnabled || before.league !== this.settings.league) this.scheduleNinja()
     this.marketState = null

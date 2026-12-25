@@ -11,6 +11,8 @@ export interface Settings {
   minProfitPct: number
   maxTrades: number
   sort: SortKey
+  /** Which kinds of flip the list shows. */
+  show: 'all' | 'loop' | 'two-way'
   notify: { enabled: boolean; minProfitPct: number }
   historyDays: number
   backfillHours: number

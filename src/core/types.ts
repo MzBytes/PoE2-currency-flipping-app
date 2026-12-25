@@ -65,6 +65,8 @@ export interface Step {
   rate: number
   gold: number
   source: SourceId
+  /** Rough minutes for a waiting order to fill, for two-way flips. Loop steps fill straight away. */
+  waitMinutes?: number
 }
 
 export type FlipKind = 'two-way' | 'loop'
@@ -90,6 +92,8 @@ export interface Flip {
   limitedBy: 'holdings' | 'liquidity'
   /** Oldest window end among the steps, unix ms. */
   dataTime: number
+  /** Rough total minutes waiting for fills, for two-way flips. */
+  waitMinutes?: number
 }
 
 export type Holdings = Record<ItemId, number>

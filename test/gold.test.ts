@@ -39,9 +39,9 @@ describe('gold estimate', () => {
   it('charges every step of a flip', () => {
     const anchors = [market(D, E, 100, 100), market(D, C, 210, 210)]
     const [f] = findTwoWay(input([...anchors, market(E, C, 2, 2.205)], { [E]: 300 }))
-    // 300 E is 3 Divine; 645 C is 645 / 210 Divine.
-    expect(f.steps[0].gold).toBe(3100)
-    expect(f.steps[1].gold).toBe(Math.round(100 + (1000 * 645) / 210))
+    // Each order costs 100 plus 1,000 per Divine of what it sells (1 E = 0.01 D, 1 C = 1/210 D).
+    expect(f.steps[0].gold).toBe(Math.round(100 + 1000 * f.steps[0].give * 0.01))
+    expect(f.steps[1].gold).toBe(Math.round(100 + (1000 * f.steps[1].give) / 210))
     expect(f.gold).toBe(f.steps[0].gold + f.steps[1].gold)
   })
 })

@@ -28,7 +28,8 @@ It only reads public market data. It never touches the game client, its files or
 
 ## Features
 
-- **Two kinds of flips.** Two-way flips (A → B → A) and loops through 3 or more currencies (A → B → C → A), sized to what you hold and to how much the market actually traded.
+- **Loops.** Trades through 3 to 6 currencies (A → B → C → A) that end with more than you started with, priced at rates that actually traded last hour and sized to what you hold.
+- **Quick two-way flips.** Buy low, sell high on busy markets only, with an estimate of how long each order takes to fill.
 - **Gold on everything.** Every flip and every step shows its estimated gold cost. Flips you can't afford are hidden, and among flips with similar profit the cheaper one in gold comes first. Record the real fee after a trade and the estimate learns from it.
 - **Step-by-step orders.** Ratios, amounts and icons for each order, a checkbox to tick it off, and how old the data is.
 - **Ratio history.** A small chart for each pair in the selected flip.
@@ -118,29 +119,34 @@ For each pair it uses:
 - **Low and high**: the worst and best rate seen in the hour.
 - **Average rate**: units of B traded divided by units of A traded. For example, 6,574,810 Chaos for 273,777 Divine is 24.0 Chaos per Divine. If that average falls outside the low–high range (which happens on thin markets), the middle of the range is used instead.
 
-### Two-way flips
-
-If A/B traded between a low and a high rate last hour, you can place an order to sell A near the good end of that range, then sell B back near the other end. Aiming for the very best rates rarely fills, so the target is set part of the way from the average to the best rate on each leg. "Share of the range to aim for" in Settings controls this (default 50%). With 50%, the profit per round trip is the square root of high ÷ low.
-
-Pairs whose range is wider than "Widest range to trust" (default 30%) are skipped, because ranges that wide are usually one odd trade.
-
-These flips depend on waiting: place the order at the stated ratio or better, and wait for it to fill.
-
 ### Loops
 
-Loops use each market's average rate. If the rates around a cycle of 3 or more currencies multiply to more than 1, the markets disagree with each other and the loop shows a profit. To keep stray orders out, a step is dropped if its range is too wide, or if its rate is more than 15% away from what the rest of the market implies.
+The app looks for loops: trade A for B, B for C, and so on, until you're back to A with more than you started with. That happens when markets disagree. For example, Chaos may buy a Perfect Iron Rune cheaper than the Exalted Orbs that rune sells for imply.
 
-The search only goes through the 60 busiest currencies plus the ones you hold, and loops are capped at 4 trades by default.
+- Every step is priced at the **worst rate traded last hour** by default. An order placed now at that rate or better should fill straight away. Settings can switch this to last hour's average rate, which finds more loops but fills more slowly.
+- **Up to N trades** in the filter bar is an upper limit: "up to 5" lists two-way flips and loops of 3, 4 and 5 trades. Allowing more trades usually finds more loops, at the cost of more orders and more gold.
+- A step is skipped if its market traded less than 20 Divine worth last hour, if its rate moved more than 30% within the hour, or if its rate is more than 15% away from what the rest of the market implies. Those are almost always one odd trade, not a real chance.
+- The search goes through the 150 busiest items plus the ones you hold.
+
+### Two-way flips
+
+Sell A for B near the good end of last hour's range, then buy A back near the other end. Your orders wait in the book until someone fills them, so the app only lists these where they should fill fast:
+
+- Both markets must trade at least 100 Divine worth an hour.
+- Each order's fill time is estimated as its size divided by half the market's hourly volume (roughly half of a market's trades come from the other side). Orders are sized to fill within 15 minutes, and the estimate is shown on the flip and on every step.
+- The target rate is set part of the way from the average to the best rate on each side ("Share of the range to aim for", default 50%).
+
+All three numbers are in Settings, and two-way flips can be turned off there. The **Show** filter switches the list between all flips, loops only and two-way only.
 
 ### Size
 
 Each order is capped at:
 
 - what you hold (for the first order),
-- 10% of the currency that market traded last hour, and
+- 25% of the currency that market traded last hour, and
 - 25% of the currency on offer on the other side.
 
-The smallest cap through the route decides the size. Amounts are whole numbers, every step is rounded down, and the first order is trimmed so you don't give more than it needs. Flips that rounding turns into a loss are dropped.
+Amounts are whole numbers, and loops through expensive items lose a lot to rounding at some sizes. So the app tries many start amounts up to the cap and keeps the one that makes the most. When two amounts make the same profit, it picks the smaller one. Loops that rounding turns into a loss at every size are dropped, which is why small stacks see fewer loops.
 
 ### Profit
 

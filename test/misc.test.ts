@@ -4,6 +4,7 @@ import {
   buildCatalog,
   formatAge,
   formatRatio,
+  formatWait,
   parseRateLimits,
   quotesFromNinja,
   waitAfterResponse,
@@ -151,6 +152,12 @@ describe('formatting', () => {
     expect(formatRatio(2.1)).toBe('1 : 2.1')
     expect(formatRatio(0.5)).toBe('2 : 1')
     expect(formatRatio(1 / 310)).toBe('310 : 1')
+  })
+
+  it('writes fill times', () => {
+    expect(formatWait(0.4)).toBe('under a minute')
+    expect(formatWait(12.4)).toBe('12 min')
+    expect(formatWait(70)).toBe('1 h 10 min')
   })
 
   it('writes data age', () => {

@@ -23,6 +23,18 @@ export interface FinderOptions {
   maxLoopDeviation: number
   /** Most trades in a loop. */
   maxLoopLength: number
+  /**
+   * Rate each loop step is priced at. 'instant' uses the worst rate traded
+   * last hour, which an order placed now should match or beat straight away.
+   * 'average' uses the hour's volume-weighted rate.
+   */
+  loopRate: 'instant' | 'average'
+  /** Also list two-way flips, which need orders that wait for a fill. */
+  includeTwoWay: boolean
+  /** Two-way flips are only listed, and sized, so each order should fill within this many minutes. */
+  twoWayMaxWaitMinutes: number
+  /** Two-way flips only use markets trading at least this much per hour, in Divine. */
+  twoWayMinVolumeDivine: number
   /** Loops only pass through this many of the busiest currencies (plus the ones you hold). */
   loopNodeLimit: number
 }
@@ -30,12 +42,16 @@ export interface FinderOptions {
 export const DEFAULT_FINDER_OPTIONS: FinderOptions = {
   capture: 0.5,
   maxSpread: 1.3,
-  volumeShare: 0.1,
+  volumeShare: 0.25,
   stockShare: 0.25,
-  minLiquidityDivine: 5,
+  minLiquidityDivine: 20,
   maxLoopDeviation: 1.15,
   maxLoopLength: 4,
-  loopNodeLimit: 60,
+  loopRate: 'instant',
+  includeTwoWay: true,
+  twoWayMaxWaitMinutes: 15,
+  twoWayMinVolumeDivine: 100,
+  loopNodeLimit: 150,
 }
 
 export interface FinderInput {
@@ -54,6 +70,21 @@ export interface FinderInput {
 interface Leg {
   edge: Edge
   rate: number
+  /** Extra cap on what this order may give, on top of the usual liquidity caps. */
+  maxGive?: number
+}
+
+/**
+ * Share of a market's hourly volume that fills orders on one side. Every
+ * trade moves both currencies, and roughly half of them come from people on
+ * the other side of yours.
+ */
+export const FILL_SHARE = 0.5
+
+/** Rough minutes for a waiting order giving `give` units to fill. */
+export function waitMinutes(edge: Edge, give: number): number {
+  if (!(edge.volumeFrom > 0)) return Infinity
+  return (60 * give) / (FILL_SHARE * edge.volumeFrom)
 }
 
 /** Rate for a patient order inside last hour's range: `capture` of the way from the middle to the best rate. */
@@ -68,10 +99,44 @@ export function legCapacity(edge: Edge, rate: number, opts: FinderOptions): numb
   return cap
 }
 
+interface Run {
+  start: number
+  amounts: { give: number; get: number }[]
+  end: number
+}
+
+/** Follows a route from `start` units in whole numbers. Null if any order would get nothing. */
+function simulate(legs: Leg[], start: number): Run | null {
+  // Give no more than the first order needs for what it gets.
+  const firstGet = Math.floor(start * legs[0].rate + 1e-9)
+  if (firstGet < 1) return null
+  start = Math.min(start, Math.ceil(firstGet / legs[0].rate - 1e-9))
+  const amounts: Run['amounts'] = []
+  let give = start
+  for (const leg of legs) {
+    const get = Math.floor(give * leg.rate + 1e-9)
+    if (get < 1) return null
+    amounts.push({ give, get })
+    give = get
+  }
+  return { start, amounts, end: give }
+}
+
+/** Start amounts worth trying: every amount when the cap is small, otherwise the top of the range plus a spread below it. */
+function startCandidates(limit: number): number[] {
+  if (limit <= 3000) return Array.from({ length: limit }, (_, i) => limit - i)
+  const out = new Set<number>()
+  for (let i = 0; i < 1000; i++) out.add(limit - i)
+  for (let x = limit; x >= 1; x = Math.floor(x / 1.03)) out.add(x)
+  return [...out]
+}
+
 /**
- * Sizes a route to what you hold and what the market can absorb, then works
- * out whole-unit amounts for every order. Returns null if nothing is left
- * after rounding.
+ * Sizes a route to what you hold and what the market can absorb. Every order
+ * is in whole units, and routes through expensive items lose a lot to
+ * rounding at some sizes, so several start amounts are tried and the one
+ * with the most profit wins (the smaller one on a tie). Null if no size makes
+ * a profit.
  */
 export function sizeFlip(kind: FlipKind, legs: Leg[], input: FinderInput, opts: FinderOptions): Flip | null {
   const start = legs[0].edge.from
@@ -79,46 +144,38 @@ export function sizeFlip(kind: FlipKind, legs: Leg[], input: FinderInput, opts: 
   if (held < 1) return null
 
   let limit = held
-  let limitedBy: Flip['limitedBy'] = 'holdings'
   let factor = 1
   for (const leg of legs) {
-    const cap = legCapacity(leg.edge, leg.rate, opts) / factor
-    if (cap < limit) {
-      limit = cap
-      limitedBy = 'liquidity'
-    }
+    limit = Math.min(limit, legCapacity(leg.edge, leg.rate, opts) / factor)
+    if (leg.maxGive !== undefined) limit = Math.min(limit, leg.maxGive / factor)
     factor *= leg.rate
   }
-  let startAmount = Math.floor(limit)
-  if (startAmount < 1) return null
-  // Whole units only: give no more than the first order needs for what it gets.
-  const firstGet = Math.floor(startAmount * legs[0].rate + 1e-9)
-  if (firstGet < 1) return null
-  startAmount = Math.min(startAmount, Math.ceil(firstGet / legs[0].rate - 1e-9))
+  limit = Math.floor(limit)
+  if (limit < 1) return null
+  const limitedBy: Flip['limitedBy'] = limit < held ? 'liquidity' : 'holdings'
 
-  const steps: Step[] = []
-  let give = startAmount
-  for (const leg of legs) {
-    const get = Math.floor(give * leg.rate + 1e-9)
-    if (get < 1) return null
-    const valueDivine = give * (input.divineValue.get(leg.edge.from) ?? 0)
-    steps.push({
-      from: leg.edge.from,
-      to: leg.edge.to,
-      give,
-      get,
-      rate: leg.rate,
-      gold: orderGold(input.gold, leg.edge.from, valueDivine),
-      source: leg.edge.source,
-    })
-    give = get
+  let best: Run | null = null
+  for (const s of startCandidates(limit)) {
+    const run = simulate(legs, s)
+    if (!run) continue
+    const profit = run.end - run.start
+    if (!best || profit > best.end - best.start || (profit === best.end - best.start && run.start < best.start)) best = run
   }
-  const endAmount = give
-  const profit = endAmount - startAmount
-  if (profit <= 0) return null
+  if (!best || best.end <= best.start) return null
   const baseValue = input.baseValue.get(start)
   if (!baseValue) return null
 
+  const steps: Step[] = legs.map((leg, i) => ({
+    from: leg.edge.from,
+    to: leg.edge.to,
+    give: best.amounts[i].give,
+    get: best.amounts[i].get,
+    rate: leg.rate,
+    gold: orderGold(input.gold, leg.edge.from, best.amounts[i].give * (input.divineValue.get(leg.edge.from) ?? 0)),
+    source: leg.edge.source,
+    ...(kind === 'two-way' ? { waitMinutes: waitMinutes(leg.edge, best.amounts[i].give) } : {}),
+  }))
+  const profit = best.end - best.start
   const route = [start, ...legs.map((l) => l.edge.to)]
   return {
     key: `${kind}:${route.join('>')}`,
@@ -126,14 +183,15 @@ export function sizeFlip(kind: FlipKind, legs: Leg[], input: FinderInput, opts: 
     start,
     route,
     steps,
-    startAmount,
-    endAmount,
+    startAmount: best.start,
+    endAmount: best.end,
     profit,
-    profitPct: profit / startAmount,
+    profitPct: profit / best.start,
     profitBase: profit * baseValue,
-    gold: steps.reduce((s, x) => s + x.gold, 0),
+    gold: steps.reduce((sum, x) => sum + x.gold, 0),
     limitedBy,
     dataTime: Math.min(...legs.map((l) => l.edge.windowEnd)),
+    ...(kind === 'two-way' ? { waitMinutes: steps.reduce((sum, x) => sum + (x.waitMinutes ?? 0), 0) } : {}),
   }
 }
 
@@ -149,7 +207,9 @@ function liquid(edge: Edge, input: FinderInput, opts: FinderOptions): boolean {
 
 /**
  * A → B → A flips. Sell A at the better end of last hour's A/B range and buy
- * it back at the other end. Only pairs with a real rate range qualify.
+ * it back at the other end. These orders wait for someone to fill them, so
+ * only busy markets qualify, and each order is sized so it should fill within
+ * `twoWayMaxWaitMinutes`.
  */
 export function findTwoWay(input: FinderInput): Flip[] {
   const opts = resolveOptions(input)
@@ -162,10 +222,12 @@ export function findTwoWay(input: FinderInput): Flip[] {
       if (!back || back.source !== there.source) continue
       const spread = there.high / there.low
       if (!(spread > 1) || spread > opts.maxSpread) continue
-      if (!liquid(there, input, opts) || !liquid(back, input, opts)) continue
+      const busy = { ...opts, minLiquidityDivine: Math.max(opts.minLiquidityDivine, opts.twoWayMinVolumeDivine) }
+      if (!liquid(there, input, busy) || !liquid(back, input, busy)) continue
+      const quick = (e: Edge) => (FILL_SHARE * e.volumeFrom * opts.twoWayMaxWaitMinutes) / 60
       const legs = [
-        { edge: there, rate: targetRate(there, opts.capture) },
-        { edge: back, rate: targetRate(back, opts.capture) },
+        { edge: there, rate: targetRate(there, opts.capture), maxGive: quick(there) },
+        { edge: back, rate: targetRate(back, opts.capture), maxGive: quick(back) },
       ]
       const flip = sizeFlip('two-way', legs, input, opts)
       if (flip) flips.push(flip)
@@ -181,11 +243,18 @@ export function cycleKey(nodes: ItemId[]): string {
   return [...nodes.slice(best), ...nodes.slice(0, best)].join('>')
 }
 
+/** The rate a loop step is priced at, `to` per `from`. */
+export function loopStepRate(edge: Edge, opts: Pick<FinderOptions, 'loopRate'>): number {
+  return opts.loopRate === 'average' ? edge.mid : edge.low
+}
+
 /**
- * Loops of 3 or more trades, priced at each market's average rate, whose rates
- * multiply to more than 1. These come from markets disagreeing with each
- * other, not from waiting for a good price. Steps with a wide range or a rate
- * far from the rest of the market are left out.
+ * Loops of 3 or more trades whose rates multiply to more than 1, so you end
+ * with more of the currency you started with. These come from markets
+ * disagreeing with each other. By default every step is priced at the worst
+ * rate traded last hour. Steps with a wide range, too little volume, or a rate
+ * far from the rest of the market are left out, since those are almost always
+ * one odd trade.
  */
 export function findLoops(input: FinderInput): Flip[] {
   const opts = resolveOptions(input)
@@ -215,7 +284,7 @@ export function findLoops(input: FinderInput): Flip[] {
   const trusted = (e: Edge) => {
     if (e.high / e.low > opts.maxSpread) return false
     const implied = input.divineValue.get(e.from)! / input.divineValue.get(e.to)!
-    const gap = e.mid / implied
+    const gap = loopStepRate(e, opts) / implied
     return gap <= opts.maxLoopDeviation && gap >= 1 / opts.maxLoopDeviation
   }
   const adj = new Map<ItemId, Edge[]>()
@@ -233,8 +302,8 @@ export function findLoops(input: FinderInput): Flip[] {
   const visit = (start: ItemId, at: ItemId, product: number) => {
     for (const e of adj.get(at) ?? []) {
       if (e.to === start) {
-        if (path.length + 1 >= 3 && product * e.mid > 1) {
-          const legs = [...path, e].map((edge) => ({ edge, rate: edge.mid }))
+        if (path.length + 1 >= 3 && product * loopStepRate(e, opts) > 1) {
+          const legs = [...path, e].map((edge) => ({ edge, rate: loopStepRate(edge, opts) }))
           const flip = sizeFlip('loop', legs, input, opts)
           if (flip) {
             const key = cycleKey(flip.route.slice(0, -1))
@@ -248,7 +317,7 @@ export function findLoops(input: FinderInput): Flip[] {
       if (onPath.has(e.to) || path.length + 2 > maxLen) continue
       path.push(e)
       onPath.add(e.to)
-      visit(start, e.to, product * e.mid)
+      visit(start, e.to, product * loopStepRate(e, opts))
       onPath.delete(e.to)
       path.pop()
     }
@@ -263,5 +332,6 @@ export function findLoops(input: FinderInput): Flip[] {
 }
 
 export function findFlips(input: FinderInput): Flip[] {
-  return [...findTwoWay(input), ...findLoops(input)]
+  const opts = resolveOptions(input)
+  return opts.includeTwoWay ? [...findTwoWay(input), ...findLoops(input)] : findLoops(input)
 }

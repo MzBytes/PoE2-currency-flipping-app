@@ -90,9 +90,39 @@ export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () =
         </label>
 
         <h5>Flip finding</h5>
+        <label className="field">
+          <span>
+            Price loops at
+            <small>Worst rate: what an order placed now should get straight away. Average: last hour's typical rate, more loops but slower fills.</small>
+          </span>
+          <select value={d.finder.loopRate} onChange={(e) => setFinder({ loopRate: e.target.value as 'instant' | 'average' })}>
+            <option value="instant">Worst rate last hour</option>
+            <option value="average">Average rate last hour</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>
+            Show two-way flips
+            <small>Sell high, buy back low. Your orders wait for someone to fill them, so only busy markets are used.</small>
+          </span>
+          <input type="checkbox" checked={d.finder.includeTwoWay} onChange={(e) => setFinder({ includeTwoWay: e.target.checked })} />
+        </label>
+        <NumberField
+          label="Longest wait per two-way order (minutes)"
+          hint="Estimated from last hour's volume. Orders are sized to fill within this."
+          value={d.finder.twoWayMaxWaitMinutes}
+          min={1}
+          onChange={(n) => setFinder({ twoWayMaxWaitMinutes: Math.max(1, n) })}
+        />
+        <NumberField
+          label="Two-way markets must trade at least (Divine per hour)"
+          value={d.finder.twoWayMinVolumeDivine}
+          step={10}
+          onChange={(twoWayMinVolumeDivine) => setFinder({ twoWayMinVolumeDivine })}
+        />
         <NumberField
           label="Share of the range to aim for (%)"
-          hint="Two-way flips: 0 is the middle rate, 100 is last hour's best rates."
+          hint="Two-way flips only: 0 is the middle rate, 100 is last hour's best rates."
           value={d.finder.capture}
           scale={100}
           max={100}
@@ -100,7 +130,7 @@ export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () =
         />
         <NumberField
           label="Widest range to trust (%)"
-          hint="Ranges wider than this are usually one odd trade."
+          hint="Markets whose rates moved more than this in an hour are skipped; that's usually one odd trade."
           value={d.finder.maxSpread - 1}
           scale={100}
           onChange={(n) => setFinder({ maxSpread: 1 + Math.max(0, n) })}
@@ -121,17 +151,10 @@ export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () =
         />
         <NumberField
           label="Minimum hourly volume (Divine)"
-          hint="Markets quieter than this are skipped."
+          hint="Steps in markets quieter than this are skipped."
           value={d.finder.minLiquidityDivine}
           step={0.5}
           onChange={(minLiquidityDivine) => setFinder({ minLiquidityDivine })}
-        />
-        <NumberField
-          label="Longest loop (trades)"
-          value={d.finder.maxLoopLength}
-          min={3}
-          max={6}
-          onChange={(n) => setFinder({ maxLoopLength: Math.round(Math.min(6, Math.max(3, n))) })}
         />
 
         <h5>Gold</h5>

@@ -74,8 +74,9 @@ function FlipsPanel({ view, now, selected, onSelect }: { view: AppView; now: num
   } else if (view.flips.length === 0) {
     body = (
       <div className="state">
-        <strong>No flips match right now</strong>
-        Try a lower minimum profit, allow more trades, or add more currency.
+        <strong>{s.show === 'two-way' ? 'No quick two-way flips right now' : "No loops in last hour's data"}</strong>
+        {s.maxTrades < 6 ? 'Allowing more trades often finds some. ' : ''}A lower minimum profit or more currency can help too.
+        New data arrives every hour.
       </div>
     )
   } else {
@@ -107,13 +108,23 @@ function FlipsPanel({ view, now, selected, onSelect }: { view: AppView; now: num
         <label>
           Up to
           <select value={s.maxTrades} onChange={(e) => void window.api.updateSettings({ maxTrades: Number(e.target.value) })}>
-            {[2, 3, 4, 5, 6].map((n) => (
+            {(s.finder.includeTwoWay ? [2, 3, 4, 5, 6] : [3, 4, 5, 6]).map((n) => (
               <option key={n} value={n}>
                 {n} trades
               </option>
             ))}
           </select>
         </label>
+        {s.finder.includeTwoWay && (
+          <label>
+            Show
+            <select value={s.show} onChange={(e) => void window.api.updateSettings({ show: e.target.value as AppView['settings']['show'] })}>
+              <option value="all">All flips</option>
+              <option value="loop">Loops only</option>
+              <option value="two-way">Two-way only</option>
+            </select>
+          </label>
+        )}
         <label>
           Sort
           <select value={s.sort} onChange={(e) => void window.api.updateSettings({ sort: e.target.value as SortKey })}>
@@ -260,7 +271,7 @@ export function App() {
         </div>
         <CurrencyPanel holdings={view.holdings} gold={view.gold} items={view.items} disabled={!view.league} />
         <FlipsPanel view={view} now={now} selected={selected} onSelect={setSelected} />
-        <StepsPanel flip={flip} now={now} />
+        <StepsPanel flip={flip} now={now} loopRate={view.settings.finder.loopRate} />
         <div className="footer">
           <span>Hourly data from GGG's Currency Exchange API{view.settings.ninjaEnabled ? ' and poe.ninja' : ''}. Always confirm the rate in-game.</span>
           <span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>
