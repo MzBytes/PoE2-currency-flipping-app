@@ -40,7 +40,7 @@ It only reads public market data. It never touches the game client, its files or
 
 <table>
   <tr>
-    <td width="34%"><img src="docs/screenshots/steps.png" alt="Steps for a flip with ratios, gold per order and a ratio history chart"></td>
+    <td width="34%"><img src="docs/screenshots/steps.png" alt="Steps for a 4-trade loop: each order with its ratio and gold, and the total profit"></td>
     <td><img src="docs/screenshots/settings.png" alt="Settings: base currency, flip finding limits, gold estimate, notifications"></td>
   </tr>
   <tr>
