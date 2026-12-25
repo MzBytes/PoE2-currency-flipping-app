@@ -130,7 +130,7 @@ The app looks for loops: trade A for B, B for C, and so on, until you're back to
 
 ### Check the rates before you trade
 
-The data is at least an hour old by the time you see it, and thin markets move. So before placing the first order of a loop, open **Check rates in-game** in the steps panel and type the rate at the top of **Available Trades** for each step, the way the exchange shows it (give : get, for example `10 : 1`). The app reruns the loop from the same start at those rates, updates every amount, and tells you whether it still makes money. If it doesn't, skip it before you've spent anything.
+The data is at least an hour old by the time you see it, and thin markets move. Every step in the steps panel has a rate box, filled in with the app's rate. Before placing the first order of a loop, type the rate at the top of **Available Trades** into each one, the way the exchange shows it (give : get, for example `10 : 1`). For two-way flips, the rate box is the order you place, so compare it with the top of **Competing Trades**. The app reruns the flip from the same start at those rates, updates every amount, and tells you whether it still makes money. If it doesn't, skip it before you've spent anything.
 
 Loop orders should fill straight away. If one sits there, the rate has moved: cancel it rather than wait.
 
@@ -178,8 +178,8 @@ gold for an order = fee per unit of the currency received × amount received
 
 You enter the fee per unit for each currency, and it applies to every trade into that currency in every league:
 
+- **In the Gold fees tab:** every currency on the exchange is listed with a fee box. Type the fee for one unit; leave it empty while you don't know it. Search and a with/without-fee filter help find the ones you need.
 - **From a step:** click **set fee** on a step and type the total gold the game shows for that order. The app divides by the amount received and saves the per-unit fee. **edit fee** corrects one.
-- **In Settings:** the **Gold fees** list shows every fee you've entered, where you can change, remove or add them.
 
 Until a currency has a fee, steps that receive it show **gold unknown**, and so does the flip's total. The steps panel lists which currencies are missing. Most loops pass through Divine, Exalted or Chaos, so entering those three covers a lot.
 

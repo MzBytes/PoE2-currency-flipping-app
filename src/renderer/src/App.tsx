@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { formatAge, formatCountdown, type SortKey } from '../../core'
 import type { AppView, SourceStatus } from '../../shared/types'
 import { CurrencyPanel } from './CurrencyPanel'
+import { FeesPage } from './FeesPage'
 import { FlipRow, StepsPanel } from './Flips'
 import { SettingsDialog } from './SettingsDialog'
 import { ItemsContext, useNow } from './ui'
@@ -137,8 +138,8 @@ function FlipsPanel({ view, now, selected, onSelect }: { view: AppView; now: num
       {body}
       {view.flips.some((f) => f.gold === null) && (
         <p className="note">
-          Gold shows as unknown where a currency's fee hasn't been entered yet. Pick a flip and use <b>set fee</b> on a step when
-          you place that order, or add fees in Settings.
+          Gold shows as unknown where a currency's fee hasn't been entered yet. Enter fees in the <b>Gold fees</b> tab, or use{' '}
+          <b>set fee</b> on a step when you place that order.
         </p>
       )}
     </div>
@@ -197,6 +198,7 @@ export function App() {
   const now = useNow(1000)
   const [selected, setSelected] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [tab, setTab] = useState<'flips' | 'fees'>('flips')
   const items = useMemo(() => new Map((view?.items ?? []).map((i) => [i.id, i])), [view?.items])
 
   useEffect(() => {
@@ -215,7 +217,17 @@ export function App() {
     <ItemsContext.Provider value={items}>
       <div className="app">
         <div className="topbar">
-          <div className="name">Flip Finder</div>
+          <div className="brand">
+            <div className="name">Flip Finder</div>
+            <nav className="tabs">
+              <button className={tab === 'flips' ? 'tab on' : 'tab'} onClick={() => setTab('flips')}>
+                Flips
+              </button>
+              <button className={tab === 'fees' ? 'tab on' : 'tab'} onClick={() => setTab('fees')}>
+                Gold fees
+              </button>
+            </nav>
+          </div>
           <div className="meta">
             <select
               className="pill"
@@ -269,9 +281,15 @@ export function App() {
           {view.ggg.state === 'waiting' && view.ggg.dataTime && <div className="banner">{view.ggg.message} Showing the hour before.</div>}
           {problems.length > 0 && view.ggg.dataTime && <div className="banner error">{problems.join(' ')}</div>}
         </div>
-        <CurrencyPanel holdings={view.holdings} items={view.items} disabled={!view.league} />
-        <FlipsPanel view={view} now={now} selected={selected} onSelect={setSelected} />
-        <StepsPanel flip={flip} now={now} loopRate={view.settings.finder.loopRate} loopHours={view.settings.finder.loopHours} />
+        {tab === 'fees' ? (
+          <FeesPage view={view} />
+        ) : (
+          <>
+            <CurrencyPanel holdings={view.holdings} items={view.items} disabled={!view.league} />
+            <FlipsPanel view={view} now={now} selected={selected} onSelect={setSelected} />
+            <StepsPanel flip={flip} now={now} loopRate={view.settings.finder.loopRate} loopHours={view.settings.finder.loopHours} />
+          </>
+        )}
         <div className="footer">
           <span>Hourly data from GGG's Currency Exchange API{view.settings.ninjaEnabled ? ' and poe.ninja' : ''}. Always confirm the rate in-game.</span>
           <span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>

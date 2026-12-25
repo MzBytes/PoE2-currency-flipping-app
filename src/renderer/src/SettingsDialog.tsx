@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { BASE_CHOICES } from '../../core'
 import type { AppView, Settings } from '../../shared/types'
-import { ItemIcon, useItemName } from './ui'
+import { useItemName } from './ui'
 
 type Draft = Settings
 
@@ -166,8 +166,6 @@ export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () =
           onChange={(minLiquidityDivine) => setFinder({ minLiquidityDivine })}
         />
 
-        <h5>Gold fees</h5>
-        <GoldFees view={view} />
 
         <h5>Notifications</h5>
         <label className="field">
@@ -216,68 +214,3 @@ export function SettingsDialog({ view, onClose }: { view: AppView; onClose: () =
   )
 }
 
-/** The gold fee per unit of each currency, as entered. Changes save straight away. */
-function GoldFees({ view }: { view: AppView }) {
-  const name = useItemName()
-  const fees = view.settings.goldFees
-  const [adding, setAdding] = useState('')
-  const [addFee, setAddFee] = useState('')
-  const entered = Object.keys(fees).sort((a, b) => name(a).localeCompare(name(b)))
-  const match = view.items.find((i) => i.name.toLowerCase() === adding.trim().toLowerCase())
-  const add = () => {
-    const n = Number(addFee.replace(/[,\s]/g, ''))
-    if (!match || !Number.isFinite(n) || n < 0) return
-    void window.api.setGoldFee(match.id, n)
-    setAdding('')
-    setAddFee('')
-  }
-  return (
-    <div className="fees">
-      <p className="hint">
-        The exchange charges gold for each unit of the currency you receive (the "I want" side). Enter the fee for one unit, for
-        example 800 for a Divine Orb. The quickest way is <b>set fee</b> on a step in the steps panel, which works it out from the total
-        the game shows.
-      </p>
-      {entered.length === 0 && <p className="hint">No fees entered yet, so every flip shows its gold as unknown.</p>}
-      {entered.map((id) => (
-        <div className="field" key={id}>
-          <span className="fee-name">
-            <ItemIcon id={id} small /> {name(id)}
-          </span>
-          <span className="fee-edit">
-            <input
-              type="number"
-              min={0}
-              defaultValue={Number(fees[id].toFixed(4))}
-              aria-label={`Gold per ${name(id)}`}
-              onBlur={(e) => {
-                const n = Number(e.target.value)
-                if (Number.isFinite(n) && n >= 0 && n !== fees[id]) void window.api.setGoldFee(id, n)
-              }}
-            />
-            <button className="btn" title="Remove" onClick={() => void window.api.setGoldFee(id, null)}>
-              ×
-            </button>
-          </span>
-        </div>
-      ))}
-      <div className="field">
-        <span>
-          <input list="fee-items" placeholder="Add a currency" value={adding} onChange={(e) => setAdding(e.target.value)} />
-          <datalist id="fee-items">
-            {view.items.filter((i) => !(i.id in fees)).map((i) => (
-              <option key={i.id} value={i.name} />
-            ))}
-          </datalist>
-        </span>
-        <span className="fee-edit">
-          <input type="number" min={0} placeholder="Gold per 1" value={addFee} onChange={(e) => setAddFee(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
-          <button className="btn" disabled={!match || addFee.trim() === ''} onClick={add}>
-            Add
-          </button>
-        </span>
-      </div>
-      {entered.length > 0 && <p className="hint">{entered.length} fee{entered.length === 1 ? '' : 's'} entered. They apply to every league.</p>}
-    </div>
-  )
-}

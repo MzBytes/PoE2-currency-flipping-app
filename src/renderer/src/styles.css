@@ -830,3 +830,115 @@ select.pill {
   background: #261818;
   color: var(--error);
 }
+
+/* tabs and the gold fees page ----------------------------------------------- */
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.tab {
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tab:hover {
+  color: var(--text);
+  background: var(--raised);
+}
+
+.tab.on {
+  color: var(--accent);
+  background: var(--pill);
+}
+
+.fees-page {
+  grid-column: 1 / -1;
+  max-width: 900px;
+  width: 100%;
+  justify-self: center;
+}
+
+.fees-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-bottom: 12px;
+}
+
+.fees-head > div:first-child {
+  flex: 1 1 380px;
+}
+
+.fees-head .hint {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.fees-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.fees-tools input {
+  width: 220px;
+}
+
+.fees-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.fee-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.fee-row:hover {
+  background: var(--bar);
+}
+
+.fee-row-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fee-row-name small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.fee-row-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fee-row-input input {
+  width: 110px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fee-row-input input::placeholder {
+  color: var(--warn);
+  opacity: 0.7;
+}
